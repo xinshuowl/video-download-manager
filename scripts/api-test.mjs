@@ -1051,8 +1051,11 @@ async function main() {
       allowedDone.platform === 'douyin' &&
       allowedDone.platformName === '抖音',
   );
-  const allowedRootReal = fs.realpathSync(ALLOWED_DOWNLOAD_ROOT);
-  const allowedFileReal = fs.realpathSync(allowedDone.filePath);
+  // Match the server's native realpath representation. Windows runners may
+  // expose the temporary directory through an 8.3 short name (RUNNER~1),
+  // while native realpath expands it to the long user profile name.
+  const allowedRootReal = fs.realpathSync.native(ALLOWED_DOWNLOAD_ROOT);
+  const allowedFileReal = fs.realpathSync.native(allowedDone.filePath);
   const allowedFileRelative = path.relative(allowedRootReal, allowedFileReal);
   const fileIsWithinAllowedRoot =
     allowedFileRelative !== '' &&
