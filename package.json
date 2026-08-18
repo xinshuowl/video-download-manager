@@ -31,7 +31,7 @@
     "clean": "rimraf server/dist web/dist"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0",
+    "concurrently": "^10.0.5",
     "playwright-core": "1.61.1",
     "rimraf": "^6.0.1"
   },
