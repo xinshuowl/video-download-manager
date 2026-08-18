@@ -44,11 +44,16 @@ jobs:
           node-version: ${{ matrix.node }}
 
       - name: Activate repository pnpm version
+        shell: pwsh
         run: |
           # Node 22.13 ships an outdated Corepack keyring. Force-install a
           # compatible release so the hosted Windows yarn shim cannot block it.
           npm install --global --force corepack@0.34.2
-          corepack enable
+          $globalPrefix = (npm prefix --global).Trim()
+          $globalBin = if ($IsWindows) { $globalPrefix } else { Join-Path $globalPrefix 'bin' }
+          $env:Path = "$globalBin$([IO.Path]::PathSeparator)$env:Path"
+          corepack enable --install-directory $globalBin
+          [IO.File]::AppendAllText($env:GITHUB_PATH, "$globalBin$([Environment]::NewLine)")
           corepack install
           pnpm --version
 
@@ -86,9 +91,14 @@ jobs:
           node-version: 22
 
       - name: Activate repository pnpm version
+        shell: pwsh
         run: |
           npm install --global --force corepack@0.34.2
-          corepack enable
+          $globalPrefix = (npm prefix --global).Trim()
+          $globalBin = if ($IsWindows) { $globalPrefix } else { Join-Path $globalPrefix 'bin' }
+          $env:Path = "$globalBin$([IO.Path]::PathSeparator)$env:Path"
+          corepack enable --install-directory $globalBin
+          [IO.File]::AppendAllText($env:GITHUB_PATH, "$globalBin$([Environment]::NewLine)")
           corepack install
 
       - name: Install dependencies from lockfile

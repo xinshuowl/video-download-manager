@@ -30,9 +30,14 @@ jobs:
           node-version: 22
 
       - name: Activate repository pnpm version
+        shell: pwsh
         run: |
           npm install --global --force corepack@0.34.2
-          corepack enable
+          $globalPrefix = (npm prefix --global).Trim()
+          $globalBin = if ($IsWindows) { $globalPrefix } else { Join-Path $globalPrefix 'bin' }
+          $env:Path = "$globalBin$([IO.Path]::PathSeparator)$env:Path"
+          corepack enable --install-directory $globalBin
+          [IO.File]::AppendAllText($env:GITHUB_PATH, "$globalBin$([Environment]::NewLine)")
           corepack install
 
       - name: Install dependencies from lockfile
