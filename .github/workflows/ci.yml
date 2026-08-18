@@ -45,6 +45,9 @@ jobs:
 
       - name: Activate repository pnpm version
         run: |
+          # Node 22.13 ships an outdated Corepack keyring; use a version that
+          # can verify current pnpm releases while supporting every CI matrix node.
+          npm install --global corepack@0.33.0
           corepack enable
           corepack install
           pnpm --version
@@ -84,6 +87,7 @@ jobs:
 
       - name: Activate repository pnpm version
         run: |
+          npm install --global corepack@0.33.0
           corepack enable
           corepack install
 

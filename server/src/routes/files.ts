@@ -55,9 +55,9 @@ async function openInFileManager(filePath: string): Promise<void> {
 router.post(
   '/open',
   asyncHandler(async (req, res) => {
-    if (!config.fileManagerEnabled) throw new AppError('INVALID_STATE', 409);
     if (!isPlainRecord(req.body)) throw new AppError('BAD_REQUEST', 400);
     assertKnownKeys(req.body, ['taskId']);
+    if (!config.fileManagerEnabled) throw new AppError('INVALID_STATE', 409);
     const filePath = resolveTaskFile(req.body.taskId);
 
     try {
