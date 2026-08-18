@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
+
+jobs:
+  core:
+    name: Node ${{ matrix.node }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+        node:
+          - "22.13.0"
+          - "22"
+          - "24"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Activate repository pnpm version
+        run: |
+          corepack enable
+          corepack install
+          pnpm --version
+
+      - name: Install dependencies from lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Validate Windows startup preflight
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          DOWNLOADER_MODE: simulator
+          API_TOKEN: ''
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -SkipBuild -CheckOnly
+
+      - name: Run test suite
+        run: pnpm test:suite
+
+  browser:
+    name: Browser regression / Node 22
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Activate repository pnpm version
+        run: |
+          corepack enable
+          corepack install
+
+      - name: Install dependencies from lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify hosted browser
+        shell: bash
+        run: command -v google-chrome || command -v google-chrome-stable || command -v chromium
+
+      - name: Run browser regression suite
+        run: pnpm test:browser

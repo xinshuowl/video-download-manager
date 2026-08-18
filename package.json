@@ -1,0 +1,42 @@
+{
+  "name": "video-download-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "在线视频下载管理器 — 统一管理你的在线视频下载任务",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xinshuowl/video-download-manager.git"
+  },
+  "homepage": "https://github.com/xinshuowl/video-download-manager",
+  "bugs": {
+    "url": "https://github.com/xinshuowl/video-download-manager/issues"
+  },
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"corepack pnpm --filter @vdm/server dev\" \"corepack pnpm --filter @vdm/web dev\"",
+    "build": "corepack pnpm --filter @vdm/server build && corepack pnpm --filter @vdm/web build",
+    "start": "corepack pnpm --filter @vdm/server start",
+    "typecheck": "corepack pnpm --filter @vdm/server typecheck && corepack pnpm --filter @vdm/web typecheck",
+    "test": "corepack pnpm typecheck && corepack pnpm build && corepack pnpm test:suite",
+    "test:suite": "node scripts/db-migration-test.mjs && node scripts/doctor-test.mjs && node scripts/startup-test.mjs && node scripts/instagram-login-test.mjs && node scripts/douyin-login-test.mjs && node scripts/douyin-short-url-test.mjs && node scripts/quality-test.mjs && node scripts/douyin-web-extractor-test.mjs && node scripts/test-runner.mjs api && node scripts/test-runner.mjs recovery",
+    "test:quality": "corepack pnpm --filter @vdm/server build && node scripts/quality-test.mjs",
+    "test:api": "corepack pnpm build && node scripts/test-runner.mjs api",
+    "test:instagram-login": "corepack pnpm --filter @vdm/server build && node scripts/instagram-login-test.mjs",
+    "test:douyin-login": "corepack pnpm --filter @vdm/server build && node scripts/douyin-login-test.mjs",
+    "test:douyin-short-url": "corepack pnpm --filter @vdm/server build && node scripts/douyin-short-url-test.mjs",
+    "test:browser": "corepack pnpm build && node scripts/test-runner.mjs browser",
+    "test:recovery": "corepack pnpm build && node scripts/test-runner.mjs recovery",
+    "test:startup": "corepack pnpm --filter @vdm/server build && node scripts/startup-test.mjs",
+    "doctor": "corepack pnpm --filter @vdm/server build && node scripts/doctor.mjs",
+    "clean": "rimraf server/dist web/dist"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "playwright-core": "1.61.1",
+    "rimraf": "^6.0.1"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24 <25"
+  },
+  "packageManager": "pnpm@11.21.0"
+}

@@ -1,0 +1,44 @@
+services:
+  video-download-manager:
+    build: .
+    container_name: video-download-manager
+    ports:
+      - "127.0.0.1:${VDM_PORT:-4000}:4000"
+    environment:
+      API_TOKEN: "${VDM_API_TOKEN:?请设置 VDM_API_TOKEN 后再启动}"
+      DOWNLOADER_MODE: ytdlp
+      DATABASE_PATH: /data/vdm.db
+      DOWNLOAD_DIR: /data/downloads
+      MAX_CONCURRENT: "3"
+      REQUEST_TIMEOUT: "30"
+      AUTO_RETRY: "2"
+      YTDLP_COOKIES_FILE: "${VDM_YTDLP_COOKIES_FILE:-}"
+      YTDLP_COOKIES_FROM_BROWSER: "${VDM_YTDLP_COOKIES_FROM_BROWSER:-}"
+      YTDLP_PROXY: "${VDM_YTDLP_PROXY:-}"
+      DOUYIN_COOKIES_FILE: "${VDM_DOUYIN_COOKIES_FILE:-}"
+      DOUYIN_COOKIES_FROM_BROWSER: "${VDM_DOUYIN_COOKIES_FROM_BROWSER:-}"
+      DOUYIN_PROXY: "${VDM_DOUYIN_PROXY:-}"
+      MAX_PARSE_CONCURRENT: "${VDM_MAX_PARSE_CONCURRENT:-3}"
+      ENABLE_FILE_MANAGER: "false"
+      TZ: Asia/Shanghai
+    volumes:
+      - vdm-data:/data
+      - ./secrets:/run/secrets/vdm:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./chromium-seccomp.json
+    cap_drop:
+      - ALL
+    shm_size: "512mb"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  vdm-data:
