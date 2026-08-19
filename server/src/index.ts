@@ -1,4 +1,6 @@
 import type { Server } from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createApp } from './app';
 import { config } from './config';
 import { closeDb, initDb } from './lib/db';
@@ -17,6 +19,23 @@ type StartupState = 'initializing' | 'binding' | 'listening' | 'failed' | 'stopp
 let server: Server | null = null;
 let startupState: StartupState = 'initializing';
 let shutdownPromise: Promise<void> | null = null;
+let launcherSignalTimer: NodeJS.Timeout | null = null;
+
+function launcherShutdownSignalPath(): string | null {
+  const candidate = process.env.VDM_SHUTDOWN_SIGNAL_FILE?.trim();
+  if (!candidate || candidate.length > 4096 || !path.isAbsolute(candidate)) return null;
+  if (/[\u0000-\u001f\u007f-\u009f]/u.test(candidate)) return null;
+  return path.normalize(candidate);
+}
+
+function watchLauncherShutdownSignal(): void {
+  const signalFile = launcherShutdownSignalPath();
+  if (!signalFile) return;
+  launcherSignalTimer = setInterval(() => {
+    if (!shutdownPromise && fs.existsSync(signalFile)) void shutdown('桌面启动器退出');
+  }, 500);
+  launcherSignalTimer.unref();
+}
 
 function closeHttpServer(): Promise<void> {
   const activeServer = server;
@@ -29,6 +48,10 @@ function closeHttpServer(): Promise<void> {
 function shutdown(signal: string, exitCode = 0): Promise<void> {
   if (shutdownPromise) return shutdownPromise;
   if (startupState !== 'failed') startupState = 'stopping';
+  if (launcherSignalTimer) {
+    clearInterval(launcherSignalTimer);
+    launcherSignalTimer = null;
+  }
   logger.info(`收到 ${signal}，正在关闭服务…`);
 
   const forceTimer = setTimeout(() => {
@@ -148,4 +171,5 @@ process.on('unhandledRejection', (reason) => {
   void shutdown('unhandledRejection', 1);
 });
 
+watchLauncherShutdownSignal();
 start();

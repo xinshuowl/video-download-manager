@@ -72,6 +72,7 @@ video-download-manager/
 │       ├── context/        # Toast
 │       └── lib/            # api 客户端、类型、格式化
 ├── scripts/                # 自动化测试脚本（api-test / browser-test / recovery-test）
+├── packaging/windows/      # Windows EXE 启动器源码
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
@@ -189,6 +190,43 @@ corepack pnpm start
 
 ---
 
+## Windows EXE 便携包
+
+Windows 10/11 x64 用户可以使用便携包，无需另行安装 Node.js、Corepack、pnpm、yt-dlp 或 FFmpeg。必须先把 ZIP **完整解压到同一目录**，再双击其中的 `VideoDownloadManager.exe`；不能直接在压缩软件的预览窗口中运行，也不能只复制 EXE。启动器会等待本地服务就绪并自动打开首页；通过系统托盘菜单可以重新打开首页、查看日志、打开下载目录或安全退出。
+
+便携包不是物理单文件 EXE。`VideoDownloadManager.exe` 只是本地启动器；同目录中的 Node.js、前后端文件、生产依赖、yt-dlp、FFmpeg 和 ffprobe 都是运行所必需的文件，不能在解压后删除或移动其中一部分。
+
+从源码构建完整便携包：
+
+```powershell
+corepack install
+corepack pnpm install --frozen-lockfile
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows-package.ps1
+```
+
+也可以运行 `corepack pnpm package:windows`。脚本会执行以下操作：
+
+- 构建前后端，并按锁文件安装无符号链接的生产依赖。
+- 下载固定版本的官方 Node.js `24.11.1` 与 yt-dlp `2026.07.04`，并分别使用脚本内置的 SHA-256 校验下载文件。
+- 从 `-FfmpegDirectory` 显式指定的目录或本机检测到的 FFmpeg 安装中复制 `ffmpeg.exe`、`ffprobe.exe`、所需 DLL 和许可证说明。FFmpeg 不由脚本下载，也没有固定版本或预置哈希；便携包中的具体版本取决于构建机提供的二进制，因此该流程不承诺位级可复现构建。
+- 编译 Windows 启动器，在带空格和中文的解压路径中运行隔离烟雾测试。
+- 生成 `artifacts/windows/VideoDownloadManager-<版本>-win-x64.zip` 和对应 `.sha256` 文件。
+
+如果脚本无法自动找到 FFmpeg，可显式指定：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows-package.ps1 `
+  -FfmpegDirectory 'C:\ffmpeg\bin'
+```
+
+`-Offline` 只使用已经通过校验的下载缓存和 pnpm store；`-SkipMediaTools` 可生成仅用于界面和模拟模式测试的精简包，不适合真实下载。打包过程不会复制源码目录中的 `.env`、Cookie、数据库、日志或下载文件。
+
+便携版运行数据与程序文件分离：配置、数据库和日志位于 `%LOCALAPPDATA%\VideoDownloadManager`，视频默认保存到 Windows“下载”已知文件夹下的 `VideoDownloadManager` 子目录（支持系统将“下载”重定向到其他磁盘）。Instagram/抖音交互式登录和抖音网页提取仍要求电脑安装 Chrome 或 Edge。
+
+公开发布前建议为启动器和安装包添加 Authenticode 签名；未签名的本地构建可能触发 Windows SmartScreen 提示。公开再分发包含 FFmpeg 的便携包时，发布者还必须核对所采用 FFmpeg 二进制的实际许可证和构建配置，随包保留适用的版权及许可证文本，并按相应 LGPL/GPL 条款提供该二进制对应的完整源代码或有效的源代码提供方式（source offer）。仓库的 MIT License 不替代 FFmpeg 的许可证义务；更换 FFmpeg 构建后应重新完成这项检查。
+
+---
+
 ## 开发环境启动
 
 ```bash
@@ -231,6 +269,7 @@ corepack pnpm start
 | `HOST` | `127.0.0.1` | 监听地址；非回环地址必须同时设置 `API_TOKEN` |
 | `API_TOKEN` | — | API 访问令牌；非回环监听必须为 32..1024 字符且不能使用示例值；HTTP Basic 用户名固定为 `vdm` |
 | `CORS_ORIGINS` | 本机 Vite 地址 | 允许跨域访问的 Origin，逗号分隔 |
+| `VDM_ENV_FILE` | 项目根目录 `.env` | 可选的 `.env` 绝对路径；Windows EXE 启动器用于把用户配置与程序文件分离 |
 | `DATABASE_PATH` | `./data/vdm.db` | SQLite 数据库路径 |
 | `DOWNLOAD_DIR` | `./downloads` | 下载保存目录 |
 | `ALLOWED_DOWNLOAD_ROOTS` | — | 允许通过界面/API 选择的额外下载根目录，逗号分隔 |

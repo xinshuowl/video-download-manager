@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Windows x64 portable ZIP packaging with a native launcher, isolated user
+  data, graceful shutdown, pinned and SHA-256-verified Node.js/yt-dlp assets,
+  locally supplied or detected FFmpeg binaries, package checksums, and an
+  extracted-archive smoke test. FFmpeg is not version-pinned, so the workflow
+  does not claim bit-for-bit reproducible builds.
+
 ## [1.0.0] - 2026-08-18
 
 ### Added
