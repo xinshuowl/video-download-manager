@@ -10,6 +10,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vdm-startup-test-'));
 const databasePath = path.join(testRoot, 'vdm.db');
 const downloadDir = path.join(testRoot, 'downloads');
+const launcherSignalFile = path.join(testRoot, 'launcher.shutdown');
 const taskId = 'startup-port-conflict-task';
 let firstInstance = null;
 let secondInstance = null;
@@ -28,7 +29,7 @@ async function findAvailablePort() {
   return address.port;
 }
 
-function startServer(port) {
+function startServer(port, shutdownSignalFile = '') {
   const child = spawn(process.execPath, ['server/dist/index.js'], {
     cwd: root,
     env: {
@@ -61,6 +62,7 @@ function startServer(port) {
       DEFAULT_FORMAT: 'mp4',
       ALLOWED_PLATFORMS: 'youtube,bilibili,vimeo,x,tiktok,douyin,instagram',
       VDM_TEST_INSTANCE: '1',
+      VDM_SHUTDOWN_SIGNAL_FILE: shutdownSignalFile,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -170,7 +172,7 @@ function cleanupTestRoot() {
 
 try {
   const port = await findAvailablePort();
-  firstInstance = startServer(port);
+  firstInstance = startServer(port, launcherSignalFile);
   await waitForHealth(port, firstInstance);
   await waitForOutput(firstInstance, '任务队列恢复完成');
   insertInterruptedTask();
@@ -187,6 +189,16 @@ try {
   assert.equal(readTaskStatus(), 'downloading', '端口冲突实例不得恢复或改写持久化任务状态');
 
   console.log('PASS  Port-conflicting second instance exits cleanly without recovering the task queue');
+
+  const gracefulExit = waitForExit(firstInstance);
+  fs.writeFileSync(launcherSignalFile, 'shutdown', 'ascii');
+  const gracefulResult = await gracefulExit;
+  const gracefulOutput = combinedOutput(firstInstance);
+  assert.equal(gracefulResult.code, 0, `启动器关闭信号应让服务正常退出\n${gracefulOutput}`);
+  assert.equal(gracefulResult.signal, null, `启动器关闭信号不应强制终止服务\n${gracefulOutput}`);
+  assert.match(gracefulOutput, /收到 桌面启动器退出，正在关闭服务/u);
+  assert.match(gracefulOutput, /服务已关闭/u);
+  console.log('PASS  Desktop launcher shutdown signal closes the server gracefully');
 } finally {
   await stopServer(secondInstance);
   await stopServer(firstInstance);

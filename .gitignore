@@ -11,6 +11,7 @@ yarn-error.log*
 
 # Builds and caches
 dist/
+artifacts/
 .cache/
 .turbo/
 .vite/

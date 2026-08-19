@@ -7,7 +7,20 @@ import { normalizeDownloadFormat, normalizeResolution } from './lib/validation';
 /** 项目根目录（server/src 或 server/dist 的上级的上级）。 */
 export const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
-dotenv.config({ path: path.join(PROJECT_ROOT, '.env') });
+const envFileOverride = process.env.VDM_ENV_FILE?.trim();
+if (
+  envFileOverride &&
+  (envFileOverride.length > 4096 ||
+    /[\u0000-\u001f\u007f-\u009f]/u.test(envFileOverride) ||
+    !path.isAbsolute(envFileOverride))
+) {
+  throw new Error('VDM_ENV_FILE must be an absolute path without control characters');
+}
+export const ENV_FILE_PATH = envFileOverride
+  ? path.normalize(envFileOverride)
+  : path.join(PROJECT_ROOT, '.env');
+
+dotenv.config({ path: ENV_FILE_PATH });
 
 function readBoundedInt(
   variableName: string,

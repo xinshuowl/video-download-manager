@@ -28,6 +28,7 @@
     "test:recovery": "corepack pnpm build && node scripts/test-runner.mjs recovery",
     "test:startup": "corepack pnpm --filter @vdm/server build && node scripts/startup-test.mjs",
     "doctor": "corepack pnpm --filter @vdm/server build && node scripts/doctor.mjs",
+    "package:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-windows-package.ps1",
     "clean": "rimraf server/dist web/dist"
   },
   "devDependencies": {
