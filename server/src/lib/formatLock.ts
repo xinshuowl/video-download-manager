@@ -20,9 +20,10 @@ export function resolveLockedVideoFormat(
   resolution: string,
   format: string,
   requestedFormatId: string | null,
+  wechatCompatible = false,
 ): FormatOption | undefined {
   if (requestedFormatId === null) {
-    return selectVideoFormat(formats, resolution, format);
+    return selectVideoFormat(formats, resolution, format, wechatCompatible);
   }
 
   const locked = formats.find((candidate) => candidate.formatId === requestedFormatId);

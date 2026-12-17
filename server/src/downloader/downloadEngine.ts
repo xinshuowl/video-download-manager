@@ -2,6 +2,7 @@ import type { Platform } from '../types';
 
 /** 下载进度回调负载。 */
 export interface ProgressUpdate {
+  phase?: 'downloading' | 'processing';
   downloadedBytes: number;
   totalBytes: number | null;
   speedBytesPerSec: number;
@@ -17,6 +18,7 @@ export interface DownloadRequest {
   platform: Platform;
   resolution: string;
   format: string;
+  wechatCompatible: boolean;
   qualityLabel: string;
   saveDir: string;
   /** 文件名基础（不含扩展名），已清洗 */

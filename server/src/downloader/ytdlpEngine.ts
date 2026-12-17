@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { DownloadProgressTracker, ProgressFileReader, DOWNLOAD_PROGRESS_TEMPLATE, PROCESSING_PROGRESS_TEMPLATE } from './progress';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from '../config';
@@ -9,6 +10,7 @@ import {
   listFinalFiles,
   removeTaskArtifacts,
   taskArtifactsSnapshot,
+  taskArtifactsSnapshotAsync,
 } from '../lib/disk';
 import { logger } from '../lib/logger';
 import { parseQuality } from '../lib/quality';
@@ -16,8 +18,9 @@ import { resolveYtdlp, spawnToFiles, readTail, parseFinalPath, type YtdlpLocatio
 import { createYtdlpAuthSession } from './ytdlpAuth';
 import { getYtdlpAuthConfig, getYtdlpProxy } from '../services/platformAuthService';
 import type { Platform } from '../types';
-import type { DownloadEngine, DownloadRequest, EngineOutcome, ProgressUpdate } from './downloadEngine';
+import type { DownloadEngine, DownloadRequest, EngineOutcome } from './downloadEngine';
 import { TaskController } from './downloadEngine';
+import { prepareWechatVideo, requireWechatTools } from './wechatVideo';
 import { canonicalizeDouyinVideoUrl } from './douyinShortUrl';
 import {
   DOUYIN_WEB_USER_AGENT,
@@ -37,15 +40,21 @@ import {
 const MIB = 1024 * 1024;
 
 /** 依据分辨率/格式构造 yt-dlp 格式选择器。 */
-export function buildFormatSelector(resolution: string, format: string): string {
+export function buildFormatSelector(resolution: string, format: string, wechatCompatible = false): string {
   const isAudio = format === 'audio only' || format === 'mp3' || format === 'm4a' || resolution === 'audio only';
   if (isAudio) return 'bestaudio/best';
 
   const quality = parseQuality(resolution);
   const ext = format || 'mp4';
   const audioExt = ext === 'webm' ? 'webm' : 'm4a';
+  // Sort across containers, including progressively muxed H.264 sources. Keep
+  // the same dimension/FPS restrictions for every fallback, even silent video.
+  const compatibleBranches = (filter: string) => [
+    `bestvideo*${filter}+bestaudio`, `best${filter}`, `bestvideo${filter}`,
+  ];
 
   if (!quality || quality.kind === 'best') {
+    if (wechatCompatible) return compatibleBranches('').join('/');
     return ext === 'mp4'
       ? `bestvideo[ext=mp4]+bestaudio[ext=${audioExt}]/bestvideo+bestaudio/best[ext=mp4]/best`
       : `bestvideo[ext=${ext}]+bestaudio/bestvideo+bestaudio/best[ext=${ext}]/best`;
@@ -64,6 +73,7 @@ export function buildFormatSelector(resolution: string, format: string): string 
     // orientation-aware branches so those legacy formats remain selectable.
     `[height=${dimension}]${fpsFilter}`,
   ];
+  if (wechatCompatible) return dimensionFilters.flatMap(compatibleBranches).join('/');
   const branches = dimensionFilters.flatMap((qualityFilter) =>
     ext === 'mp4'
       ? [
@@ -97,6 +107,7 @@ export interface YtdlpArgsOptions {
   retryCount: number;
   maxSpeedBytesPerSec: number;
   ffmpegPath?: string;
+  wechatCompatible?: boolean;
   /** The URL is already one exact media rendition, so yt-dlp must not select again. */
   directMedia?: boolean;
   httpHeaders?: Readonly<Record<string, string>>;
@@ -144,6 +155,13 @@ export function buildYtdlpArgs(options: YtdlpArgsOptions): string[] {
     '--no-playlist',
     '--no-warnings',
     '--newline',
+    '--progress',
+    '--progress-delta',
+    '0.6',
+    '--progress-template',
+    DOWNLOAD_PROGRESS_TEMPLATE,
+    '--progress-template',
+    PROCESSING_PROGRESS_TEMPLATE,
     '--socket-timeout',
     String(Math.max(1, Math.trunc(options.requestTimeoutSec))),
     '--retries',
@@ -167,6 +185,9 @@ export function buildYtdlpArgs(options: YtdlpArgsOptions): string[] {
     const audioFormat = options.format === 'mp3' ? 'mp3' : 'm4a';
     args.push('-x', '--audio-format', audioFormat);
     if (audioFormat === 'mp3') args.push('--audio-quality', '0');
+  } else if (options.wechatCompatible) {
+    if (!directMedia) args.push('-S', 'res,fps,vcodec:h264,lang,acodec:aac');
+    args.push('--merge-output-format', 'mp4/mkv');
   } else {
     args.push('--merge-output-format', options.format || 'mp4');
   }
@@ -181,14 +202,6 @@ export function buildYtdlpArgs(options: YtdlpArgsOptions): string[] {
   return args;
 }
 
-function fileSignature(filePath: string): string {
-  try {
-    const stat = fs.statSync(filePath);
-    return `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
-  } catch {
-    return 'missing';
-  }
-}
 
 function cleanup(dir: string): void {
   try {
@@ -353,6 +366,8 @@ export class YtdlpEngine implements DownloadEngine {
   ): Promise<EngineOutcome> {
 
     ensureDir(req.saveDir);
+    const wechatTools = req.wechatCompatible && req.format === 'mp4' && req.resolution !== 'audio only'
+      ? requireWechatTools() : null;
     let before = taskArtifactsSnapshot(req.saveDir, req.baseName);
     let directSource: ResolvedDouyinDirectSource | null = null;
     if (usesDouyinDirectSource(req)) {
@@ -368,7 +383,6 @@ export class YtdlpEngine implements DownloadEngine {
     if (directSource && before.bytes > 0 && !directSource.allowResume) {
       before = taskArtifactsSnapshot(req.saveDir, req.baseName);
     }
-    const isAudio = /^(audio only|mp3|m4a)$/.test(req.format) || req.resolution === 'audio only';
     const expected = req.totalBytes ?? 64 * MIB;
     // 合并/转码阶段可能同时保留源流和最终文件，按约 2 倍空间预留。
     const workspaceBytes = Math.ceil(expected * 2.1);
@@ -400,6 +414,7 @@ export class YtdlpEngine implements DownloadEngine {
         retryCount: req.autoRetry,
         maxSpeedBytesPerSec: req.maxSpeedBytesPerSec,
         ffmpegPath: config.ffmpegPath,
+        wechatCompatible: req.wechatCompatible,
         directMedia: Boolean(directSource),
         httpHeaders: directSource?.headers,
       });
@@ -427,55 +442,72 @@ export class YtdlpEngine implements DownloadEngine {
     const unbindAbort = controller.bindAbortHandler(handle.terminate);
 
     let poll: NodeJS.Timeout | null = null;
+    let pollPending: Promise<void> | null = null;
     let stalled = false;
     let lastSnapshot = before;
-    let reportedBytes = before.bytes;
     let lastTime = Date.now();
     let lastActivityAt = lastTime;
-    let lastActivitySignature = `${before.signature}|${fileSignature(stdoutFile)}|${fileSignature(stderrFile)}`;
+    let lastFallbackAt = lastTime;
+    let lastStructuredAt = 0;
+    let lastLogSignature = '';
+    const tracker = new DownloadProgressTracker(req.totalBytes, before.bytes);
+    const readers = [new ProgressFileReader(stdoutFile), new ProgressFileReader(stderrFile)];
     const stallTimeoutMs = Math.max(45, req.requestTimeoutSec * 3) * 1000;
+
+    const pollProgress = async () => {
+      const output = await Promise.all(readers.map((reader) => reader.read()));
+      const now = Date.now();
+      const logSignature = output.map((entry) => entry.signature).join('|');
+      if (logSignature !== lastLogSignature) lastActivityAt = now;
+      lastLogSignature = logSignature;
+      for (const entry of output) {
+        for (const line of entry.lines) {
+          if (tracker.accept(line)) lastStructuredAt = now;
+        }
+      }
+      const progress = tracker.snapshot();
+      if (now - lastFallbackAt >= 5000 && (progress?.phase === 'processing' || now - lastStructuredAt >= 2000)) {
+        const snapshot = await taskArtifactsSnapshotAsync(req.saveDir, req.baseName);
+        if (snapshot.signature !== lastSnapshot.signature) lastActivityAt = now;
+        if (!progress) {
+          const speed = Math.max(0, snapshot.bytes - lastSnapshot.bytes) / Math.max(0.2, (now - lastTime) / 1000);
+          const total = req.totalBytes;
+          req.onProgress({
+            downloadedBytes: snapshot.bytes, totalBytes: total, speedBytesPerSec: speed,
+            etaSeconds: total && speed > 0 ? Math.max(0, total - snapshot.bytes) / speed : null,
+            progressPercent: total ? Math.min(99.9, snapshot.bytes / total * 100) : null,
+            phase: 'downloading',
+          });
+        }
+        lastSnapshot = snapshot;
+        lastTime = now;
+        lastFallbackAt = now;
+      }
+      if (progress) {
+        if (now - lastStructuredAt >= 2000) {
+          progress.speedBytesPerSec = 0;
+          progress.etaSeconds = null;
+        }
+        req.onProgress(progress);
+      }
+      const childRunning = handle.child.exitCode === null && handle.child.signalCode === null;
+      if (childRunning && !controller.interrupted && now - lastActivityAt > stallTimeoutMs) {
+        stalled = true;
+        void handle.terminate();
+      }
+    };
 
     try {
       poll = setInterval(() => {
-        try {
-          const now = Date.now();
-          const snapshot = taskArtifactsSnapshot(req.saveDir, req.baseName);
-          const activitySignature = `${snapshot.signature}|${fileSignature(stdoutFile)}|${fileSignature(stderrFile)}`;
-          if (activitySignature !== lastActivitySignature) {
-            lastActivityAt = now;
-            lastActivitySignature = activitySignature;
-          }
-
-          const childRunning = handle.child.exitCode === null && handle.child.signalCode === null;
-          if (childRunning && !controller.interrupted && now - lastActivityAt > stallTimeoutMs) {
-            stalled = true;
-            void handle.terminate();
-            return;
-          }
-
-          const dt = Math.max(0.2, (now - lastTime) / 1000);
-          const delta = Math.max(0, snapshot.bytes - lastSnapshot.bytes);
-          const speed = delta / dt;
-          reportedBytes = Math.max(reportedBytes, snapshot.bytes);
-          const total = req.totalBytes;
-          const progressPercent = total && total > 0 ? Math.min(99.9, (reportedBytes / total) * 100) : null;
-          const etaSeconds = total && speed > 0 ? Math.max(0, total - reportedBytes) / speed : null;
-          const update: ProgressUpdate = {
-            downloadedBytes: reportedBytes,
-            totalBytes: total,
-            speedBytesPerSec: speed,
-            etaSeconds,
-            progressPercent,
-          };
-          req.onProgress(update);
-          lastSnapshot = snapshot;
-          lastTime = now;
-        } catch (err) {
-          req.onLog(`progress poll failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
+        if (pollPending) return;
+        pollPending = pollProgress()
+          .catch((err) => req.onLog('progress poll failed: ' + (err instanceof Error ? err.message : String(err))))
+          .finally(() => { pollPending = null; });
       }, 600);
 
       const res = await handle.done;
+      if (poll) clearInterval(poll);
+      await pollPending;
 
       if (controller.cancelRequested) {
         removeTaskArtifacts(req.saveDir, req.baseName);
@@ -493,14 +525,29 @@ export class YtdlpEngine implements DownloadEngine {
         throw new AppError(mapped.code, httpStatusForErrorCode(mapped.code), stderr || res.error);
       }
 
-      const finalPath = parseFinalPath(stdoutFile) || listFinalFiles(req.saveDir, req.baseName)[0];
+      let finalPath = parseFinalPath(stdoutFile) || listFinalFiles(req.saveDir, req.baseName)[0];
       if (!finalPath || !fs.existsSync(finalPath)) throw new AppError('DOWNLOAD_FAILED', 502);
 
+      if (wechatTools) {
+        try {
+          finalPath = await prepareWechatVideo(req, controller, wechatTools, finalPath, tmpDir);
+        } catch (error) {
+          if (controller.cancelRequested) {
+            removeTaskArtifacts(req.saveDir, req.baseName);
+            return { status: 'cancelled' };
+          }
+          if (controller.stopRequested) {
+            return { status: 'paused', downloadedBytes: taskArtifactsSnapshot(req.saveDir, req.baseName).bytes };
+          }
+          throw error;
+        }
+      }
       const fileSizeBytes = fs.statSync(finalPath).size;
       logger.info(`[download] completed task=${req.taskId} path=${finalPath} size=${fileSizeBytes}`);
       return { status: 'completed', filePath: finalPath, fileSizeBytes };
     } finally {
       if (poll) clearInterval(poll);
+      await pollPending;
       unbindAbort();
       authSession.cleanup();
       cleanup(tmpDir);

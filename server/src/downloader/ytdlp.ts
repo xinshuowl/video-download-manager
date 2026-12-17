@@ -20,23 +20,35 @@ function findOnPath(name: string): string | null {
   return null;
 }
 
-/** 判断 ffmpeg 配置是否指向可执行文件、包含该文件的目录，或 PATH 中的命令。 */
-export function ffmpegAvailable(): boolean {
+/** 兼容 FFMPEG_PATH 指向命令、可执行文件或工具目录三种配置。 */
+export function resolveFfmpeg(): string | null {
   const location = config.ffmpegPath.trim();
-  if (!location) return false;
+  if (!location) return null;
   const explicit = path.isAbsolute(location) || location.includes('/') || location.includes('\\');
-  if (!explicit) return findOnPath(location) !== null;
+  if (!explicit) return findOnPath(location);
 
   const candidates = [location];
   if (process.platform === 'win32' && !/\.exe$/i.test(location)) candidates.push(`${location}.exe`);
   candidates.push(path.join(location, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'));
-  return candidates.some((candidate) => {
+  return candidates.map((candidate) => path.resolve(candidate)).find((candidate) => {
     try {
       return fs.statSync(candidate).isFile();
     } catch {
       return false;
     }
-  });
+  }) ?? null;
+}
+
+export function ffmpegAvailable(): boolean {
+  return resolveFfmpeg() !== null;
+}
+
+export function resolveFfprobe(ffmpeg = resolveFfmpeg()): string | null {
+  if (ffmpeg) {
+    const sibling = path.join(path.dirname(ffmpeg), process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe');
+    if (fs.statSync(sibling, { throwIfNoEntry: false })?.isFile()) return sibling;
+  }
+  return findOnPath('ffprobe');
 }
 
 export interface YtdlpLocation {

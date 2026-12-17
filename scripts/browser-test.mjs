@@ -4,6 +4,7 @@
  * 用法：node scripts/browser-test.mjs
  */
 import { chromium } from 'playwright-core';
+import { runUiResilienceChecks } from './browser/ui-resilience.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -214,6 +215,19 @@ async function main() {
     );
     ok('加入下载队列按钮', (await page.getByRole('button', { name: '加入下载队列' }).count()) === 1);
 
+    const wechatMode = page.getByRole('switch', { name: '微信兼容模式' });
+    const fileFormat = page.locator('#download-format');
+    ok('微信兼容模式默认关闭', !(await wechatMode.isChecked()));
+    await fileFormat.selectOption('webm');
+    await wechatMode.click();
+    ok('开启微信兼容固定输出 MP4', await fileFormat.isDisabled() && await fileFormat.inputValue() === 'mp4');
+    await wechatMode.click();
+    ok('关闭微信兼容恢复原格式', await fileFormat.isEnabled() && await fileFormat.inputValue() === 'webm');
+    await wechatMode.click();
+    await page.locator('#download-quality').selectOption('audio only');
+    ok('仅音频不应用微信兼容', await wechatMode.count() === 0 && await fileFormat.inputValue() === 'm4a');
+    await page.locator('#download-quality').selectOption('1080p');
+
     // ---------- 5. 任务创建 ----------
     await page.getByRole('button', { name: '加入下载队列' }).click();
     await page.waitForURL('**/downloads', { timeout: 10000 });
@@ -228,6 +242,7 @@ async function main() {
     const taskList = await (await apiFetch('/api/tasks')).json();
     const createdTask = taskList.items.find((task) => task.url.includes('browser-test-1'));
     ok('可从 API 定位 UI 创建的任务', Boolean(createdTask?.id));
+    ok('单次微信兼容选项随任务入队', createdTask?.wechatCompatible === true && createdTask?.format === 'mp4');
     if (!createdTask?.id) throw new Error('无法定位 UI 创建的任务');
     await waitForTask(createdTask.id, 'completed');
 
@@ -286,10 +301,10 @@ async function main() {
         douyinHistoryResult.items.every((task) => task.platform === 'douyin') &&
         (await page.getByText(browserDouyinDone.title, { exact: true }).count()) === 1,
     );
-    const downloadLink = page.getByRole('link', { name: '下载文件' }).first();
-    ok('历史页提供任务绑定下载', (await downloadLink.count()) > 0);
+    const downloadButton = page.getByRole('button', { name: '下载文件' }).first();
+    ok('历史页提供任务绑定下载', (await downloadButton.count()) > 0);
     const downloadEvent = page.waitForEvent('download');
-    await downloadLink.click();
+    await downloadButton.click();
     const downloaded = await downloadEvent;
     ok('浏览器文件下载成功', downloaded.suggestedFilename().length > 0, downloaded.suggestedFilename());
     await downloaded.cancel();
@@ -309,6 +324,7 @@ async function main() {
       .locator('..')
       .locator('span')
       .nth(1);
+    await proxyConfiguredStatus.filter({ hasText: /^(未配置|已配置)$/u }).waitFor();
     ok(
       '系统状态仅显示代理是否配置且不回显代理地址',
       (await proxyConfiguredStatus.textContent())?.trim() === '未配置',
@@ -1189,6 +1205,15 @@ async function main() {
     await apiFetch('/api/tasks/' + slowTask.id + '/cancel', { method: 'POST' });
 
     // ---------- 16. 手机端布局 ----------
+    await page.goto(BASE + '/settings', { waitUntil: 'domcontentloaded' });
+    const defaultWechat = page.getByRole('switch', { name: '微信兼容模式' });
+    ok('单次选择不改变全局设置', !(await defaultWechat.isChecked()));
+    await defaultWechat.click();
+    const [savedSettings] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/settings'),
+      page.getByRole('button', { name: '保存设置', exact: true }).click(),
+    ]);
+    ok('保存微信兼容默认设置', savedSettings.ok() && (await savedSettings.json()).wechatCompatible === true);
     const mobileContext = await browser.newContext({
       viewport: { width: 320, height: 640 },
       httpCredentials: TOKEN ? { username: 'vdm', password: TOKEN } : undefined,
@@ -1221,6 +1246,10 @@ async function main() {
     await mobile.locator('input[aria-label="视频链接"]').fill('https://www.youtube.com/watch?v=mobile-overflow-test');
     await mobile.getByRole('button', { name: '解析视频' }).click();
     await mobile.getByRole('button', { name: '加入下载队列', exact: true }).waitFor();
+    const mobileWechat = mobile.getByRole('switch', { name: '微信兼容模式' });
+    ok('手机端继承已保存的微信兼容模式', await mobileWechat.isChecked() && await mobile.locator('#download-format').isDisabled());
+    await mobileWechat.click();
+    ok('手机端可为本次下载关闭微信兼容模式', await mobile.locator('#download-format').isEnabled());
     await mobile.locator('#download-save-dir').fill(`C:\\${longUnbrokenText}\\video.mp4`);
     const previewOverflow320 = await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     ok('320px 手机端超长预览内容无横向滚动', previewOverflow320 <= 1, `overflow=${previewOverflow320}px`);
@@ -1236,6 +1265,7 @@ async function main() {
     await mobileContext.close();
 
     ok('页面无运行时错误', runtimeErrors.length === 0, runtimeErrors.join(' | '));
+    await runUiResilienceChecks(context, BASE, ok);
 
     // ---------- 汇总 ----------
     const pass = results.filter((r) => r.pass).length;

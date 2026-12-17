@@ -43,7 +43,8 @@ function loadTypeScriptModule(relativeUrl) {
   }).outputText;
   const module = { exports: {} };
   const evaluate = new Function('module', 'exports', 'require', output);
-  evaluate(module, module.exports, () => {
+  evaluate(module, module.exports, (specifier) => {
+    if (specifier === '../../../server/src/shared/quality') return loadDistModule('shared/quality.js');
     throw new Error('Unexpected runtime import in transpiled web quality module');
   });
   return module.exports;
@@ -74,10 +75,10 @@ const settingsRoutesSource = fs.readFileSync(
   fileURLToPath(new URL('../server/src/routes/settings.ts', import.meta.url)),
   'utf8',
 );
-const settingsPageSource = fs.readFileSync(
-  fileURLToPath(new URL('../web/src/pages/Settings.tsx', import.meta.url)),
-  'utf8',
-);
+const settingsPageSource = [
+  '../web/src/features/settings/BilibiliAuthSettings.tsx',
+  '../web/src/features/settings/useBilibiliAuth.ts',
+].map(file => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 const extractorSource = fs.readFileSync(
   fileURLToPath(new URL('../server/src/downloader/extractor.ts', import.meta.url)),
   'utf8',

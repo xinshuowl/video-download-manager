@@ -1,6 +1,6 @@
 {
   "name": "@vdm/server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "在线视频下载管理器后端服务",
   "main": "dist/index.js",
@@ -13,7 +13,7 @@
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
-    "express": "^4.21.2",
+    "express": "^4.22.3",
     "playwright-core": "1.61.1"
   },
   "devDependencies": {

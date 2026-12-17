@@ -7,8 +7,35 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
+### Fixed
+
+- Preserve cached settings when persistence or reset fails.
+- Clean paused-task partial files when cancellation finishes, while retaining
+  completed files when only their task records are deleted.
+
+### Changed
+
+- Read bounded structured yt-dlp progress with asynchronous file polling,
+  audio/video aggregation, processing phases, and low-frequency artifact fallback.
+- Paginate active and failed tasks, reduce idle polling, suspend hidden-page
+  refreshes, and recover failed lazy-loaded pages through an error boundary.
+- Use indexed time ranges for statistics, deterministic task pagination, and
+  shared task row normalization across task, history, and dashboard responses.
+- Share domain contracts and quality functions between frontend and backend;
+  split platform authentication settings into components and dedicated hooks.
+- Add domain-focused offline regressions and browser resilience coverage.
+- Update dependencies to address publicly reported vulnerabilities.
+- Include Node.js in public Windows builds; use separately installed yt-dlp and FFmpeg.
+
 ### Added
 
+- Standalone Rust Windows x64 desktop EXE with a native window, embedded application/runtime payload, per-user WebView2 storage, authenticated loopback service, and graceful child-process shutdown.
+- Authenticated history-file downloads for the desktop WebView without putting API credentials in URLs.
+
+- Opt-in WeChat-compatible MP4 downloads, with a saved default, per-task
+  overrides and selective H.264/AAC conversion based on FFprobe results.
 - Windows x64 portable ZIP packaging with a native launcher, isolated user
   data, graceful shutdown, pinned and SHA-256-verified Node.js/yt-dlp assets,
   locally supplied or detected FFmpeg binaries, package checksums, and an
@@ -39,5 +66,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   failure-rate limiting; non-root containers; Chromium seccomp confinement; and
   redaction rules for Cookie and proxy configuration.
 
-Comparison links will be added after the canonical GitHub repository URL is
-established.
+[Unreleased]: https://github.com/xinshuowl/video-download-manager/compare/v1.1.0...main
+[1.1.0]: https://github.com/xinshuowl/video-download-manager/releases/tag/v1.1.0
+[1.0.0]: https://github.com/xinshuowl/video-download-manager/releases/tag/windows-v1.0.0

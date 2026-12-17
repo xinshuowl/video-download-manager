@@ -1,9 +1,19 @@
 import { cn } from '@/lib/cn';
 
-export function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+interface ToggleProps {
+  id: string;
+  describedBy?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}
+
+export function Toggle({ id, describedBy, checked, onChange, disabled }: ToggleProps) {
   return (
     <button
       type="button"
+      id={id}
+      aria-describedby={describedBy}
       role="switch"
       aria-checked={checked}
       disabled={disabled}

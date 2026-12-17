@@ -53,6 +53,8 @@ export type ErrorCode =
   | 'CONFIG_LOCKED'
   | 'EXTRACTOR_NOT_FOUND'
   | 'FFMPEG_NOT_FOUND'
+  | 'FFPROBE_NOT_FOUND'
+  | 'WECHAT_CONVERSION_FAILED'
   | 'BAD_REQUEST'
   | 'PATH_NOT_ALLOWED'
   | 'INTERNAL_ERROR';
@@ -107,6 +109,8 @@ const MESSAGES: Record<ErrorCode, string> = {
   CONFIG_LOCKED: '登录配置由环境变量管理，网页端不可修改',
   EXTRACTOR_NOT_FOUND: '下载引擎不可用：未检测到 yt-dlp，请安装或切换为模拟模式',
   FFMPEG_NOT_FOUND: '音视频处理引擎不可用：未检测到 ffmpeg',
+  FFPROBE_NOT_FOUND: '微信兼容模式需要 FFprobe，请将它与 FFmpeg 安装在同一目录后重试',
+  WECHAT_CONVERSION_FAILED: '微信格式检查或转换失败，已保留下载的源文件。请检查视频和 FFmpeg 的 H.264 编码支持后重试',
   BAD_REQUEST: '请求参数错误',
   PATH_NOT_ALLOWED: '保存目录必须位于配置允许的下载根目录内',
   INTERNAL_ERROR: '服务器内部错误',
@@ -270,6 +274,8 @@ export function httpStatusForErrorCode(code: ErrorCode): number {
         : 502;
     case 'EXTRACTOR_NOT_FOUND':
     case 'FFMPEG_NOT_FOUND':
+    case 'FFPROBE_NOT_FOUND':
+    case 'WECHAT_CONVERSION_FAILED':
     case 'INSTAGRAM_LOGIN_CLEANUP_FAILED':
     case 'DOUYIN_LOGIN_CLEANUP_FAILED':
       return 500;

@@ -7,7 +7,7 @@ import { config } from '../config';
 import { diskUsage, checkDirWritable, ensureDir } from '../lib/disk';
 import { all } from '../lib/db';
 import type { SystemStatus } from '../types';
-import { ffmpegAvailable, ytdlpAvailable } from '../downloader/ytdlp';
+import { ffmpegAvailable, resolveFfprobe, ytdlpAvailable } from '../downloader/ytdlp';
 import {
   clearBilibiliAuth,
   getBilibiliAuthStatus,
@@ -298,6 +298,7 @@ router.get(
       canOpenFileManager: config.fileManagerEnabled,
       ytdlpAvailable: ytdlpAvailable(),
       ffmpegAvailable: ffmpegAvailable(),
+      ffprobeAvailable: resolveFfprobe() !== null,
       bilibiliAuthConfigured: getBilibiliAuthStatus().configured,
       instagramAuthConfigured: getInstagramAuthStatus().configured,
       douyinAuthConfigured: getDouyinAuthStatus().configured,

@@ -22,7 +22,7 @@ included in each installed package and its published package metadata.
 ## Runtime tools
 
 - Node.js: MIT and bundled third-party notices
-- yt-dlp: The Unlicense, with separately licensed optional dependencies
+- yt-dlp: The Unlicense for source; upstream PyInstaller executables bundle third-party code and are GPL-3.0-or-later. Public Windows releases do not bundle yt-dlp or FFmpeg.
 - FFmpeg: LGPL-2.1-or-later or GPL-2.0-or-later depending on build options;
   run `ffmpeg -L` for the exact terms of the installed build
 - Chromium: BSD-3-Clause with separately licensed bundled components

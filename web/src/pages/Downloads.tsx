@@ -18,6 +18,10 @@ export default function Downloads() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState({ downloading: 0, queued: 0 });
+  const pageSize = 50;
   const requestSequence = useRef(0);
   const activeRequest = useRef<AbortController | null>(null);
 
@@ -27,8 +31,11 @@ export default function Downloads() {
     const sequence = ++requestSequence.current;
     activeRequest.current = controller;
     try {
-      const res = await api.listTasks(controller.signal);
+      const res = await api.listTasks(controller.signal, { page, pageSize });
       if (requestSequence.current !== sequence) return;
+      setPage(res.page);
+      setTotal(res.total);
+      setCounts(res.counts);
       setTasks(res.items);
       setLoadError(null);
     } catch (err) {
@@ -41,9 +48,9 @@ export default function Downloads() {
         setLoaded(true);
       }
     }
-  }, []);
+  }, [page]);
 
-  usePolling(load, 1500);
+  usePolling(load, !loaded || counts.downloading + counts.queued > 0 ? 1500 : 10000, true, page);
   useEffect(() => () => activeRequest.current?.abort(), []);
 
   async function act(fn: () => Promise<unknown>, successMsg: string) {
@@ -67,8 +74,9 @@ export default function Downloads() {
     }
   }
 
-  const activeCount = tasks.filter((t) => t.status === 'downloading').length;
-  const queuedCount = tasks.filter((t) => t.status === 'waiting' || t.status === 'parsing').length;
+  const activeCount = counts.downloading;
+  const queuedCount = counts.queued;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div className="animate-fade-in">
@@ -121,6 +129,14 @@ export default function Downloads() {
             />
           ))}
         </div>
+      )}
+
+      {pages > 1 && (
+        <nav aria-label="下载任务分页" className="mt-5 flex items-center justify-between gap-3">
+          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>上一页</Button>
+          <span className="text-sm text-slate-500">第 {page} / {pages} 页 · 共 {total} 个任务</span>
+          <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => setPage((current) => current + 1)}>下一页</Button>
+        </nav>
       )}
 
       <Modal open={deleteTarget !== null} onClose={() => setDeleteTarget(null)} title="删除任务">

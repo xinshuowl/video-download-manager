@@ -23,6 +23,7 @@ const defaultFormat =
     : (configuredDefaultFormat === 'm4a' || configuredDefaultFormat === 'mp3' ? 'mp4' : configuredDefaultFormat);
 
 export const DEFAULT_SETTINGS: Settings = {
+  wechatCompatible: false,
   downloadQuality: defaultQuality,
   downloadFormat: defaultFormat,
   maxConcurrent: clampInt(config.maxConcurrent, 1, 10, 3),
@@ -44,6 +45,7 @@ function clampInt(value: number, min: number, max: number, fallback: number): nu
 }
 
 const SETTING_KEYS = [
+  'wechatCompatible',
   'downloadQuality',
   'downloadFormat',
   'maxConcurrent',
@@ -62,6 +64,7 @@ function safeStoredSettings(value: unknown): Settings {
   const next = { ...DEFAULT_SETTINGS };
   if (!isPlainRecord(value)) return next;
 
+  if (typeof value.wechatCompatible === 'boolean') next.wechatCompatible = value.wechatCompatible;
   const quality = normalizeResolution(value.downloadQuality);
   if (quality) next.downloadQuality = quality;
   const format = normalizeDownloadFormat(value.downloadFormat);
@@ -117,6 +120,10 @@ export function updateSettings(patch: unknown): Settings {
   const current = getSettings();
   const next: Settings = { ...current };
 
+  if (hasOwn(patch, 'wechatCompatible')) {
+    if (typeof patch.wechatCompatible !== 'boolean') throw new AppError('BAD_REQUEST', 400);
+    next.wechatCompatible = patch.wechatCompatible;
+  }
   if (hasOwn(patch, 'downloadQuality')) next.downloadQuality = requireResolution(patch.downloadQuality);
   if (hasOwn(patch, 'downloadFormat')) next.downloadFormat = requireDownloadFormat(patch.downloadFormat);
   if (hasOwn(patch, 'maxConcurrent')) {
@@ -156,13 +163,14 @@ export function updateSettings(patch: unknown): Settings {
 
   requireCompatibleSelection(next.downloadQuality, next.downloadFormat);
 
-  cache = next;
   setSetting(KEY, JSON.stringify(next));
+  cache = next;
   return { ...next };
 }
 
 export function resetSettings(): Settings {
-  cache = { ...DEFAULT_SETTINGS };
-  setSetting(KEY, JSON.stringify(cache));
+  const next = { ...DEFAULT_SETTINGS };
+  setSetting(KEY, JSON.stringify(next));
+  cache = next;
   return { ...cache };
 }

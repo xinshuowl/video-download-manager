@@ -228,6 +228,7 @@ export default function History() {
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                     <PlatformBadge platform={t.platform} name={t.platformName} />
+                    {t.wechatCompatible && !t.simulated && t.status === 'completed' && <span>微信兼容 · MP4</span>}
                     <span>{formatBytes(t.fileSizeBytes) ?? '—'}</span>
                     <span>{formatDateTime(t.completedAt ?? t.createdAt)}</span>
                   </div>
@@ -240,13 +241,18 @@ export default function History() {
                 </div>
                 <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row sm:items-center">
                   {t.filePath && (
-                    <a
-                      href={api.downloadFileUrl(t.id)}
-                      download
-                      className="inline-flex h-8 items-center justify-center rounded-xl border border-slate-300 px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        void api.downloadFile(t.id).then(
+                          () => toast('success', '文件下载已开始'),
+                          (error: unknown) => toast('error', error instanceof Error ? error.message : '下载文件失败'),
+                        );
+                      }}
                     >
                       下载文件
-                    </a>
+                    </Button>
                   )}
                   {t.filePath && canOpenFileManager && (
                     <Button size="sm" variant="outline" onClick={() => openFolder(t)}>

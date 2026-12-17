@@ -17,10 +17,11 @@ import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
 import { Thumbnail } from '@/components/ui/Thumbnail';
 import { PlatformBadge } from '@/components/PlatformBadge';
+import { WechatMode } from '@/components/WechatMode';
 
 const AUDIO_EXTS = ['m4a', 'mp3', 'opus', 'aac'];
 
-function estimateSize(meta: VideoMeta, resolution: string, format: string): number | null {
+function estimateSize(meta: VideoMeta, resolution: string, format: string, wechatCompatible: boolean): number | null {
   const isAudio = resolution === 'audio only' || AUDIO_EXTS.includes(format);
   const formats = meta.formats ?? [];
   const sizeOf = (f: FormatOption | undefined) => (f ? f.filesize ?? f.filesizeApprox ?? null : null);
@@ -31,7 +32,7 @@ function estimateSize(meta: VideoMeta, resolution: string, format: string): numb
     return sizeOf(audio);
   }
 
-  const video = selectVideoFormat(formats, resolution, format);
+  const video = selectVideoFormat(formats, resolution, format, wechatCompatible);
   if (!video) return null;
 
   const audio = formats.filter((f) => f.height === null && f.acodec).sort((a, b) => (b.tbr ?? 0) - (a.tbr ?? 0))[0];
@@ -73,6 +74,7 @@ export default function Home() {
   const [settingsReady, setSettingsReady] = useState(false);
   const [resolution, setResolution] = useState('best');
   const [format, setFormat] = useState('mp4');
+  const [wechatMode, setWechatMode] = useState(false);
   const [saveDir, setSaveDir] = useState('');
   const parseSequence = useRef(0);
   const activeParse = useRef<{ sequence: number; url: string; controller: AbortController } | null>(null);
@@ -113,7 +115,9 @@ export default function Home() {
     return res.map((r) => ({ value: r, label: formatQualityLabel(r) }));
   }, [meta]);
 
-  const selectedSize = meta ? estimateSize(meta, resolution, format) : null;
+  const wechatCompatible = wechatMode && resolution !== 'audio only';
+  const outputFormat = wechatCompatible ? 'mp4' : format;
+  const selectedSize = meta ? estimateSize(meta, resolution, outputFormat, wechatCompatible) : null;
 
   async function handleParse(inputUrl?: string) {
     const target = (inputUrl ?? url).trim();
@@ -138,6 +142,7 @@ export default function Home() {
       const canonicalUrl = m.webpageUrl || target;
       setResolution(r);
       setFormat(fmt);
+      setWechatMode(settings?.wechatCompatible ?? false);
       setUrl(canonicalUrl);
       setMeta(m.webpageUrl ? m : { ...m, webpageUrl: canonicalUrl });
     } catch (err) {
@@ -186,9 +191,10 @@ export default function Home() {
       await api.createTask({
         url: meta.webpageUrl,
         resolution,
-        format,
+        format: outputFormat,
+        wechatCompatible,
         saveDir,
-        sourceFormatId: sourceFormatIdForSelection(meta, resolution, format),
+        sourceFormatId: sourceFormatIdForSelection(meta, resolution, outputFormat, wechatCompatible),
       });
       toast('success', '已加入下载队列');
       navigate('/downloads');
@@ -327,7 +333,8 @@ export default function Home() {
               <div className="mt-3 text-sm font-medium text-zinc-700 dark:text-zinc-200">
                 {selectedSize !== null ? (
                   <>
-                    {formatQualityLabel(resolution)} · {format.toUpperCase()} ·{' '}
+                    {formatQualityLabel(resolution)} · {outputFormat.toUpperCase()} ·{' '}
+                    {wechatCompatible && '源文件约 '}
                     <span className="text-emerald-700 dark:text-emerald-400">{formatBytes(selectedSize)}</span>
                   </>
                 ) : (
@@ -340,7 +347,14 @@ export default function Home() {
           <div className="border-t border-zinc-200 bg-zinc-50/80 p-4 dark:border-zinc-800 dark:bg-zinc-950/40">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <Select id="download-quality" label="视频质量" value={resolution} onChange={handleResolutionChange} options={resolutionOptions} />
-              <Select id="download-format" label="文件格式" value={format} onChange={setFormat} options={formatOptions} />
+              <Select
+                id="download-format"
+                label="文件格式"
+                value={outputFormat}
+                onChange={setFormat}
+                disabled={wechatCompatible}
+                options={wechatCompatible ? [{ value: 'mp4', label: 'MP4' }] : formatOptions}
+              />
               <div className="min-w-0">
                 <label htmlFor="download-save-dir" className="mb-1.5 block text-sm font-medium text-zinc-600 dark:text-zinc-300">
                   保存位置
@@ -354,6 +368,19 @@ export default function Home() {
                 />
               </div>
             </div>
+            {resolution !== 'audio only' && (
+              <div className="mt-4 border-b border-zinc-200 pb-3 dark:border-zinc-800">
+                <WechatMode
+                  id="download-wechat-compatible"
+                  checked={wechatCompatible}
+                  onChange={setWechatMode}
+                  disabled={adding}
+                  hint={meta.simulated ? '演示模式仅预览设置，不执行转码。' : wechatCompatible
+                    ? '保存为 MP4（H.264 + AAC）。仅在需要时转码，耗时和文件大小可能增加。'
+                    : '输出适合微信分享的 MP4（H.264 + AAC）。'}
+                />
+              </div>
+            )}
             <div className="mt-3 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 break-all text-xs text-zinc-400">
                 {settings ? `默认保存目录：${settings.saveDir}` : ''}

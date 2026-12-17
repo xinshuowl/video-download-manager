@@ -72,12 +72,16 @@ try {
   const migratedDb = dbModule.getDb();
   const columns = migratedDb.prepare('PRAGMA table_info(tasks)').all();
   assert.ok(columns.some((column) => column.name === 'selected_format_id'));
+  assert.ok(columns.some((column) => column.name === 'phase'));
+  assert.ok(columns.some((column) => column.name === 'wechat_compatible'));
+  assert.ok(migratedDb.prepare('PRAGMA index_list(tasks)').all().some(index => index.name === 'idx_tasks_updated_at'));
   const row = migratedDb.prepare(
-    'SELECT id, url, selected_format_id FROM tasks WHERE id = ?',
+    'SELECT id, url, selected_format_id, wechat_compatible FROM tasks WHERE id = ?',
   ).get('legacy-task');
   assert.equal(row?.id, 'legacy-task');
   assert.equal(row?.url, 'https://www.douyin.com/video/7655693510775720923');
   assert.equal(row?.selected_format_id, null);
+  assert.equal(row?.wechat_compatible, 0);
   migratedDb.close();
   console.log('PASS  Legacy task database gains selected_format_id without losing existing rows');
 } finally {

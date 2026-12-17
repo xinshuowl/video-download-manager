@@ -28,8 +28,8 @@ async function waitFor(fn, timeout = 60000, desc = '') {
   }
   throw new Error('waitFor 超时: ' + desc);
 }
-async function addTask(url, resolution) {
-  const response = await api('/api/tasks', { method: 'POST', body: { url, resolution, format: 'mp4' } });
+async function addTask(url, resolution, wechatCompatible) {
+  const response = await api('/api/tasks', { method: 'POST', body: { url, resolution, format: 'mp4', wechatCompatible } });
   if (response.status !== 201 || !response.data?.id) {
     throw new Error(`创建恢复测试任务失败: status=${response.status} body=${JSON.stringify(response.data)}`);
   }
@@ -43,7 +43,7 @@ async function setup() {
     return t?.status === 'completed' ? t : null;
   }, 30000, '快速任务完成');
 
-  const slow = await addTask('https://www.youtube.com/watch?v=77700001&vdm_slow=1', '2160p');
+  const slow = await addTask('https://www.youtube.com/watch?v=77700001&vdm_slow=1', '2160p', true);
   await waitFor(async () => {
     const t = (await api(`/api/tasks/${slow.id}`)).data;
     return t && t.status === 'downloading' && t.progress > 1 ? t : null;
@@ -69,6 +69,10 @@ async function verify() {
   const slowTask = (await api(`/api/tasks/${slow}`)).data;
   const fastTask = (await api(`/api/tasks/${fast}`)).data;
   const parsingTask = (await api(`/api/tasks/${parsing}`)).data;
+  if (slowTask.wechatCompatible !== true || fastTask.wechatCompatible !== false || parsingTask.wechatCompatible !== false) {
+    throw new Error('任务恢复时微信兼容模式发生变化');
+  }
+  console.log('PASS 重启后保留每个任务的微信兼容模式');
   const slowRecovered = slowTask.status === 'waiting' || slowTask.status === 'paused' || slowTask.status === 'downloading';
   const fastIntact = fastTask.status === 'completed' && fastTask.completedAt === fastCompletedAt;
   const parsingRecovered = parsingTask.status === 'parsing' || parsingTask.status === 'waiting' || parsingTask.status === 'downloading';

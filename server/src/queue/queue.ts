@@ -1,7 +1,7 @@
 import { logger } from '../lib/logger';
 import { AppError, mapErrorToCode, type ErrorCode } from '../lib/errors';
 import { sanitizeFileName } from '../lib/format';
-import { ensureDir } from '../lib/disk';
+import { ensureDir, removeTaskArtifacts } from '../lib/disk';
 import { parseQuality, selectVideoFormat } from '../lib/quality';
 import { parseConcurrencyLimiter } from '../lib/parseConcurrency';
 import { extractMeta } from '../downloader/extractor';
@@ -32,7 +32,7 @@ function retryBackoffMs(attempt: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1));
 }
 
-function assertRequestedQualityAvailable(meta: VideoMeta, resolution: string, format: string): void {
+function assertRequestedQualityAvailable(meta: VideoMeta, { resolution, format, wechatCompatible }: Task): void {
   const quality = parseQuality(resolution);
   if (!quality) throw new AppError('FORMAT_UNAVAILABLE', 400);
 
@@ -44,7 +44,7 @@ function assertRequestedQualityAvailable(meta: VideoMeta, resolution: string, fo
     return;
   }
 
-  if (selectVideoFormat(meta.formats, resolution, format)) return;
+  if (selectVideoFormat(meta.formats, resolution, format, wechatCompatible)) return;
   if (quality.kind === 'best') throw new AppError('FORMAT_UNAVAILABLE', 400);
   const authConfigured = getBilibiliAuthStatus().configured;
   const bilibiliPremiumQuality =
@@ -143,6 +143,7 @@ export class DownloadQueue {
         logger.error(`[queue] worker crashed task=${taskId}:`, err);
       })
       .finally(() => {
+        if (controller.cancelRequested) this.cleanupCancelledTask(taskId);
         this.running.delete(taskId);
         this.workers.delete(taskId);
         this.scheduleTick();
@@ -201,7 +202,7 @@ export class DownloadQueue {
         taskService.applyMeta(taskId, meta, task.resolution, task.format);
         this.parseRequired.delete(taskId);
         task = taskService.getTask(taskId)!;
-        assertRequestedQualityAvailable(meta, task.resolution, task.format);
+        assertRequestedQualityAvailable(meta, task);
       }
 
       phase = 'downloading';
@@ -224,7 +225,7 @@ export class DownloadQueue {
       task = taskService.getTask(taskId)!;
 
       const engine = task.simulated ? this.simulatorEngine : this.ytdlpEngine;
-      const selector = buildFormatSelector(task.resolution, task.format);
+      const selector = buildFormatSelector(task.resolution, task.format, task.wechatCompatible);
       const baseName = `${sanitizeFileName(task.title)}-${task.id}`;
       const resume = task.downloadedBytes > 0 || task.retryCount > 0;
       let lastProgress: ProgressUpdate | null = null;
@@ -237,6 +238,7 @@ export class DownloadQueue {
           platform: task.platform,
           resolution: task.resolution,
           format: task.format,
+          wechatCompatible: task.wechatCompatible,
           qualityLabel: task.qualityLabel,
           saveDir: task.saveDir,
           baseName,
@@ -248,9 +250,10 @@ export class DownloadQueue {
           requestTimeoutSec: runSettings.requestTimeoutSec,
           autoRetry: task.platform === 'tiktok' ? runSettings.autoRetry : 0,
           onProgress: (progress) => {
+            const phaseChanged = lastProgress?.phase !== progress.phase;
             lastProgress = progress;
             const now = Date.now();
-            if (now - lastDbWrite >= 900) {
+            if (phaseChanged || now - lastDbWrite >= 900) {
               lastDbWrite = now;
               taskService.updateProgress(taskId, progress);
             }
@@ -360,10 +363,17 @@ export class DownloadQueue {
     }
     if (task.status === 'waiting' || task.status === 'parsing' || task.status === 'paused') {
       this.parseRequired.delete(taskId);
+      this.cleanupCancelledTask(taskId);
       taskService.markCancelled(taskId);
       return taskService.getTask(taskId)!;
     }
     throw new AppError('INVALID_STATE', 409);
+  }
+
+  private cleanupCancelledTask(taskId: string): void {
+    const task = taskService.getTask(taskId);
+    if (!task || task.status === 'completed') return;
+    removeTaskArtifacts(task.saveDir, sanitizeFileName(task.title) + '-' + task.id);
   }
 
   retry(taskId: string): Task {

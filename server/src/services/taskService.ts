@@ -1,18 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import type { CreateTaskInput, FormatOption, Task, TaskStatus, VideoMeta } from '../types';
+import type { ProgressUpdate } from '../downloader/downloadEngine';
+import type { CreateTaskInput, FormatOption, Task, TaskListParams, TaskListResult, TaskStatus, VideoMeta } from '../types';
 import { PLATFORM_NAMES } from '../types';
 import { all, get, run } from '../lib/db';
 import { AppError } from '../lib/errors';
 import { formatBytes } from '../lib/format';
 import { requireSourceFormatId, resolveLockedVideoFormat } from '../lib/formatLock';
-import { formatQualityLabel, selectVideoFormat } from '../lib/quality';
+import { selectVideoFormat } from '../lib/quality';
 import { detectPlatform, validateAndNormalize } from '../platforms/platforms';
 import { config } from '../config';
 import { simulatedSize } from '../downloader/simulator';
 import { getSettings } from './settingsService';
 import {
-  normalizeDownloadFormat,
-  normalizeResolution,
   requireDownloadFormat,
   requireCompatibleSelection,
   requireResolution,
@@ -20,94 +19,8 @@ import {
   resolvePathWithinRoots,
 } from '../lib/validation';
 
-interface TaskRow {
-  id: string;
-  url: string;
-  platform: string;
-  platform_name: string;
-  title: string;
-  thumbnail: string | null;
-  author: string | null;
-  duration_seconds: number | null;
-  duration_text: string | null;
-  resolution: string | null;
-  format: string | null;
-  quality_label: string | null;
-  file_size_bytes: number | null;
-  file_size_text: string | null;
-  save_dir: string | null;
-  file_path: string | null;
-  status: string;
-  error: string | null;
-  progress: number;
-  downloaded_bytes: number;
-  total_bytes: number | null;
-  speed_bytes_per_sec: number;
-  eta_seconds: number | null;
-  retry_count: number;
-  simulated: number;
-  selected_format_id: string | null;
-  created_at: string;
-  updated_at: string;
-  started_at: string | null;
-  completed_at: string | null;
-}
-
-const COLUMNS = `
-  id, url, platform, platform_name, title, thumbnail, author, duration_seconds,
-  duration_text, resolution, format, quality_label, file_size_bytes, file_size_text,
-  save_dir, file_path, status, error, progress, downloaded_bytes, total_bytes,
-  speed_bytes_per_sec, eta_seconds, retry_count, simulated, selected_format_id,
-  created_at, updated_at, started_at, completed_at
-`;
-
-function rowToTask(row: TaskRow): Task {
-  const resolution = normalizeResolution(row.resolution) ?? 'best';
-  const format = normalizeDownloadFormat(row.format) ?? 'mp4';
-  let saveDir = config.downloadDir;
-  if (row.save_dir) {
-    try {
-      saveDir = resolvePathWithinRoots(row.save_dir, config.allowedDownloadRoots, config.downloadDir);
-    } catch {
-      saveDir = config.downloadDir;
-    }
-  }
-  return {
-    id: row.id,
-    url: row.url,
-    platform: (row.platform as Task['platform']) || 'unknown',
-    platformName: row.platform_name || '未知平台',
-    title: row.title || '未命名视频',
-    thumbnail: row.thumbnail || '',
-    author: row.author || '未知作者',
-    durationSeconds: row.duration_seconds,
-    durationText: row.duration_text || '未知',
-    resolution,
-    format,
-    qualityLabel: qualityLabel(resolution, format),
-    fileSizeBytes: row.file_size_bytes,
-    fileSizeText: row.file_size_text || '未知',
-    saveDir,
-    filePath: row.file_path,
-    status: row.status as TaskStatus,
-    error: row.error,
-    progress: row.progress,
-    downloadedBytes: row.downloaded_bytes,
-    totalBytes: row.total_bytes,
-    speedBytesPerSec: row.speed_bytes_per_sec,
-    etaSeconds: row.eta_seconds,
-    retryCount: row.retry_count,
-    simulated: row.simulated === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    startedAt: row.started_at,
-    completedAt: row.completed_at,
-  };
-}
-
-export function qualityLabel(resolution: string, format: string): string {
-  return `${formatQualityLabel(resolution)} · ${format.toUpperCase()}`;
-}
+import { COLUMNS, rowToTask, qualityLabel, type TaskRow } from './taskRepository';
+export { qualityLabel } from './taskRepository';
 
 /** 依据解析出的元数据估算所选质量/格式的期望大小。 */
 function estimateTotalBytes(
@@ -181,11 +94,23 @@ export const taskService = {
     )?.selected_format_id ?? null;
   },
 
-  listActive(): Task[] {
+  listActive(query: TaskListParams = {}): TaskListResult {
+    const requestedPage = Math.max(1, Math.trunc(query.page ?? 1));
+    const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize ?? 50)));
+    const counts = get<{ total: number; downloading: number | null; queued: number | null }>(
+      "SELECT COUNT(*) AS total, SUM(status = 'downloading') AS downloading, " +
+      "SUM(status IN ('waiting','parsing')) AS queued FROM tasks " +
+      "WHERE status IN ('waiting','parsing','downloading','paused','failed')",
+    )!;
+    const page = Math.min(requestedPage, Math.max(1, Math.ceil(counts.total / pageSize)));
     const rows = all<TaskRow>(
-      `SELECT ${COLUMNS} FROM tasks WHERE status IN ('waiting','parsing','downloading','paused','failed') ORDER BY created_at DESC`,
+      `SELECT ${COLUMNS} FROM tasks WHERE status IN ('waiting','parsing','downloading','paused','failed') ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+      pageSize, (page - 1) * pageSize,
     );
-    return rows.map(rowToTask);
+    return {
+      items: rows.map(rowToTask), total: counts.total, page, pageSize,
+      counts: { downloading: counts.downloading ?? 0, queued: counts.queued ?? 0 },
+    };
   },
 
   getWaitingTasks(): Task[] {
@@ -229,14 +154,17 @@ export const taskService = {
     const createdAt = now();
     const settings = getSettings();
     const resolution = requireResolution(input.resolution ?? settings.downloadQuality);
-    const format = requireDownloadFormat(input.format ?? settings.downloadFormat);
-    requireCompatibleSelection(resolution, format);
+    const requestedFormat = requireDownloadFormat(input.format ?? settings.downloadFormat);
+    requireCompatibleSelection(resolution, requestedFormat);
+    const wechatCompatible = resolution !== 'audio only' && (input.wechatCompatible ?? settings.wechatCompatible);
+    const format = wechatCompatible ? 'mp4' : requestedFormat;
     const saveDir = resolveSaveDir(input.saveDir);
     const label = qualityLabel(resolution, format);
     const totalBytes = null;
 
     const base: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'error' | 'progress' | 'downloadedBytes' | 'speedBytesPerSec' | 'etaSeconds' | 'retryCount' | 'startedAt' | 'completedAt'> = {
       url,
+      wechatCompatible,
       platform,
       platformName: PLATFORM_NAMES[platform],
       title: url,
@@ -261,29 +189,31 @@ export const taskService = {
         duration_text, resolution, format, quality_label, file_size_bytes, file_size_text,
         save_dir, file_path, status, error, progress, downloaded_bytes, total_bytes,
         speed_bytes_per_sec, eta_seconds, retry_count, simulated, meta_json, selected_format_id,
-        created_at, updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        wechat_compatible, created_at, updated_at
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, base.url, base.platform, base.platformName, base.title, base.thumbnail, base.author,
       base.durationSeconds, base.durationText, base.resolution, base.format, base.qualityLabel,
       base.fileSizeBytes, base.fileSizeText, base.saveDir, base.filePath,
       'parsing', null, 0, 0, base.totalBytes, 0, null, 0,
-      0, null, sourceFormatId, createdAt, createdAt,
+      0, null, sourceFormatId, base.wechatCompatible ? 1 : 0, createdAt, createdAt,
     );
 
     return this.getTask(id)!;
   },
 
   applyMeta(id: string, meta: VideoMeta, resolution: string, format: string): void {
+    const task = this.getTask(id);
     const requestedFormatId = this.getSelectedFormatId(id);
     const selectedVideo = resolveLockedVideoFormat(
       meta.formats,
       resolution,
       format,
       requestedFormatId,
+      task?.wechatCompatible,
     );
     const total = estimateTotalBytes(meta, meta.webpageUrl, resolution, format, selectedVideo);
     const selectedFormatId = selectedVideo?.formatId ?? null;
-    const currentUrl = this.getTask(id)?.url ?? meta.webpageUrl;
+    const currentUrl = task?.url ?? meta.webpageUrl;
     const canonicalUrl = resolveMetadataTaskUrl(currentUrl, meta);
     run(
       `UPDATE tasks SET
@@ -308,7 +238,7 @@ export const taskService = {
 
   markDownloading(id: string): void {
     run(
-      `UPDATE tasks SET status = 'downloading', error = NULL, speed_bytes_per_sec = 0, eta_seconds = NULL,
+      `UPDATE tasks SET status = 'downloading', phase = 'downloading', error = NULL, speed_bytes_per_sec = 0, eta_seconds = NULL,
        started_at = COALESCE(started_at, ?), updated_at = ? WHERE id = ?`,
       now(), now(), id,
     );
@@ -316,13 +246,13 @@ export const taskService = {
 
   updateProgress(
     id: string,
-    p: { downloadedBytes: number; totalBytes: number | null; speedBytesPerSec: number; etaSeconds: number | null; progressPercent: number | null },
+    p: ProgressUpdate,
   ): void {
     run(
       `UPDATE tasks SET downloaded_bytes = ?, total_bytes = COALESCE(?, total_bytes), speed_bytes_per_sec = ?,
-       eta_seconds = ?, progress = ?, updated_at = ? WHERE id = ?`,
+        eta_seconds = ?, progress = ?, phase = ?, updated_at = ? WHERE id = ?`,
       p.downloadedBytes, p.totalBytes, p.speedBytesPerSec, p.etaSeconds,
-      p.progressPercent ?? 0, now(), id,
+      p.progressPercent ?? 0, p.phase ?? 'downloading', now(), id,
     );
   },
 
@@ -351,9 +281,10 @@ export const taskService = {
     );
     run(
       `UPDATE tasks SET status = 'completed', file_path = ?, file_size_bytes = ?, file_size_text = ?,
-       progress = 100, downloaded_bytes = ?, total_bytes = COALESCE(NULLIF(total_bytes, 0), ?),
+       progress = 100, downloaded_bytes = ?, total_bytes = ?,
        speed_bytes_per_sec = 0, eta_seconds = NULL, completed_at = ?, updated_at = ? WHERE id = ?`,
-      safeFilePath, fileSizeBytes, formatBytes(fileSizeBytes), fileSizeBytes, fileSizeBytes,
+      safeFilePath, fileSizeBytes, formatBytes(fileSizeBytes), fileSizeBytes,
+      task.wechatCompatible ? fileSizeBytes : task.totalBytes || fileSizeBytes,
       now(), now(), id,
     );
   },

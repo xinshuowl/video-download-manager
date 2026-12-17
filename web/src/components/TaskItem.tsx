@@ -91,6 +91,7 @@ export function TaskItem({ task, onPause, onResume, onCancel, onRetry, onDelete 
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
             <PlatformBadge platform={task.platform} name={task.platformName} />
             <span>{task.qualityLabel}</span>
+            {task.wechatCompatible && !task.simulated && <span>微信兼容</span>}
             {task.fileSizeText && task.fileSizeText !== '未知' && <span>{task.fileSizeText}</span>}
             <span className="hidden sm:inline">创建于 {formatDateTime(task.createdAt)}</span>
           </div>
@@ -118,8 +119,12 @@ export function TaskItem({ task, onPause, onResume, onCancel, onRetry, onDelete 
                 <div className="mt-1.5 flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
                   {isDownloading ? (
                     <>
-                      <span>速度：<span className="font-medium text-slate-700 dark:text-slate-200">{formatSpeed(task.speedBytesPerSec)}</span></span>
-                      <span>剩余时间：<span className="font-medium text-slate-700 dark:text-slate-200">{formatEta(task.etaSeconds)}</span></span>
+                      {task.phase === 'processing' ? (
+                        <span>{task.wechatCompatible ? '正在准备微信兼容视频…' : '正在合并或转换格式…'}</span>
+                      ) : <>
+                        <span>速度：<span className="font-medium text-slate-700 dark:text-slate-200">{formatSpeed(task.speedBytesPerSec)}</span></span>
+                        <span>剩余时间：<span className="font-medium text-slate-700 dark:text-slate-200">{formatEta(task.etaSeconds)}</span></span>
+                      </>}
                     </>
                   ) : (
                     <span>已暂停 · 已下载 {formatBytes(task.downloadedBytes)}</span>

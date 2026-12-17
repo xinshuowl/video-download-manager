@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   save_dir            TEXT,
   file_path           TEXT,
   status              TEXT NOT NULL DEFAULT 'waiting',
+  phase               TEXT,
   error               TEXT,
   progress            REAL NOT NULL DEFAULT 0,
   downloaded_bytes    INTEGER NOT NULL DEFAULT 0,
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   simulated           INTEGER NOT NULL DEFAULT 0,
   meta_json           TEXT,
   selected_format_id  TEXT,
+  wechat_compatible   INTEGER NOT NULL DEFAULT 0,
   created_at          TEXT NOT NULL,
   updated_at          TEXT NOT NULL,
   started_at          TEXT,
@@ -48,6 +50,10 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_status     ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_platform   ON tasks(platform);
+CREATE INDEX IF NOT EXISTS idx_tasks_updated_at ON tasks(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_status_completed_at ON tasks(status, completed_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_active_created_at ON tasks(created_at DESC, id DESC)
+  WHERE status IN ('waiting','parsing','downloading','paused','failed');
 `;
 
 /** 将 node:sqlite 返回的 null-prototype 行转换为普通对象。 */
@@ -71,6 +77,12 @@ export function initDb(): void {
     const taskColumns = nextDb.prepare('PRAGMA table_info(tasks)').all() as Array<{ name?: unknown }>;
     if (!taskColumns.some((column) => column.name === 'selected_format_id')) {
       nextDb.exec('ALTER TABLE tasks ADD COLUMN selected_format_id TEXT');
+    }
+    if (!taskColumns.some((column) => column.name === 'phase')) {
+      nextDb.exec('ALTER TABLE tasks ADD COLUMN phase TEXT');
+    }
+    if (!taskColumns.some((column) => column.name === 'wechat_compatible')) {
+      nextDb.exec('ALTER TABLE tasks ADD COLUMN wechat_compatible INTEGER NOT NULL DEFAULT 0');
     }
     db = nextDb;
   } catch (error) {

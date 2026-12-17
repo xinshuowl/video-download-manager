@@ -3,16 +3,9 @@ import { asyncHandler } from '../middleware/errorHandler';
 import { historyService } from '../services/historyService';
 import { taskService } from '../services/taskService';
 import { AppError } from '../lib/errors';
+import { positiveInteger } from '../lib/pagination';
 
 const router = Router();
-
-function positiveInteger(value: unknown, fallback: number, max: number): number {
-  if (value === undefined) return fallback;
-  if (typeof value !== 'string' || !/^\d+$/.test(value)) throw new AppError('BAD_REQUEST', 400);
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) throw new AppError('BAD_REQUEST', 400);
-  return parsed;
-}
 
 /** 历史记录查询（支持搜索/平台/状态筛选/排序/分页）。 */
 router.get(

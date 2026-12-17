@@ -49,9 +49,9 @@ function readString(value: string | undefined, fallback: string): string {
 function readVersion(): string {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
-    return pkg.version ?? '1.0.0';
+    return pkg.version ?? '1.1.0';
   } catch {
-    return '1.0.0';
+    return '1.1.0';
   }
 }
 

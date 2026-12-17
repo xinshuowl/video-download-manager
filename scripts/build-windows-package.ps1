@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [string]$OutputDirectory,
   [string]$YtdlpPath,
@@ -31,10 +31,10 @@ $dependencyWorkspace = Join-Path $temporaryRoot 'dependencies'
 $nodeExtractDirectory = Join-Path $temporaryRoot 'node'
 $generatedLicenses = Join-Path $temporaryRoot 'THIRD_PARTY_LICENSES.txt'
 
-$nodeVersion = '24.11.1'
+$nodeVersion = '24.24.0'
 $nodeArchiveName = "node-v$nodeVersion-win-x64.zip"
 $nodeArchiveUrl = "https://nodejs.org/dist/v$nodeVersion/$nodeArchiveName"
-$nodeArchiveSha256 = '5355ae6d7c49eddcfde7d34ac3486820600a831bf81dc3bdca5c8db6a9bb0e76'
+$nodeArchiveSha256 = '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
 $ytdlpVersion = '2026.07.04'
 $ytdlpUrl = "https://github.com/yt-dlp/yt-dlp/releases/download/$ytdlpVersion/yt-dlp.exe"
 $ytdlpSha256 = '52fe3c26dcf71fbdc85b528589020bb0b8e383155cfa81b64dd447bbe35e24b8'
@@ -393,7 +393,7 @@ try {
 
   Write-Host 'Compiling the Windows launcher...'
   $assemblyInfo = Join-Path $temporaryRoot 'AssemblyInfo.cs'
-  $numericVersion = if ($version -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { '1.0.0.0' }
+  $numericVersion = if ($version -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { '1.1.0.0' }
   @(
     'using System.Reflection;',
     '[assembly: AssemblyTitle("Video Download Manager")]',
@@ -427,6 +427,7 @@ try {
   @(
     'Video Download Manager - Windows x64 portable package',
     '',
+    $(if ($SkipMediaTools) { 'For real downloads, install yt-dlp, ffmpeg and ffprobe on PATH before starting this app.' }),
     '1. Double-click VideoDownloadManager.exe.',
     '2. The browser opens after the local service is ready.',
     '3. Use the tray icon to reopen the page, open downloads, view logs, or exit.',
@@ -442,7 +443,22 @@ try {
   Assert-PackageContents -Root $packageDirectory
 
   Write-Host 'Creating portable ZIP...'
-  Compress-Archive -LiteralPath $packageDirectory -DestinationPath $zipPath -CompressionLevel Optimal
+  $archiveCreated = $false
+  for ($attempt = 1; $attempt -le 4; $attempt++) {
+    try {
+      Compress-Archive -LiteralPath $packageDirectory -DestinationPath $zipPath -CompressionLevel Optimal
+      $archiveCreated = $true
+      break
+    } catch {
+      if ($attempt -ge 4 -or $_.Exception.Message -notmatch '(?i)being used by another process|sharing violation|access is denied') {
+        throw
+      }
+      if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+      Write-Warning "A packaged runtime file is temporarily locked; retrying ZIP creation ($attempt/3)."
+      Start-Sleep -Seconds (2 * $attempt)
+    }
+  }
+  if (-not $archiveCreated) { throw 'Portable ZIP creation failed after retrying temporary file locks.' }
 
   if (-not $SkipSmokeTest) {
     Write-Host 'Testing the extracted ZIP from a path containing spaces and Unicode...'
@@ -454,9 +470,13 @@ try {
     $listener.Start()
     $smokePort = ([Net.IPEndPoint]$listener.LocalEndpoint).Port
     $listener.Stop()
-    $smokeProcess = Start-Process -FilePath (Join-Path $smokeRoot 'VideoDownloadManager.exe') `
-      -ArgumentList @('--smoke-test', '--data-dir', ('"' + $smokeData + '"'), '--port', [string]$smokePort) `
-      -PassThru -Wait
+    $smokeInfo = New-Object Diagnostics.ProcessStartInfo
+    $smokeInfo.FileName = Join-Path $smokeRoot 'VideoDownloadManager.exe'
+    $smokeInfo.Arguments = '--smoke-test --data-dir "' + $smokeData + '" --port ' + $smokePort
+    $smokeInfo.UseShellExecute = $false
+    $smokeInfo.CreateNoWindow = $true
+    $smokeProcess = [Diagnostics.Process]::Start($smokeInfo)
+    $smokeProcess.WaitForExit()
     if ($smokeProcess.ExitCode -ne 0) {
       $smokeLog = Join-Path $smokeData 'logs\server.log'
       $details = if (Test-Path -LiteralPath $smokeLog) { Get-Content -LiteralPath $smokeLog -Raw } else { 'No smoke-test log was created.' }
@@ -477,6 +497,12 @@ try {
   Write-Host "  SHA-256:  $zipHash"
 } finally {
   if (Test-Path -LiteralPath $temporaryRoot) {
-    Remove-Item -LiteralPath $temporaryRoot -Recurse -Force -ErrorAction SilentlyContinue
+    $dir = Get-Item -LiteralPath $temporaryRoot -Force
+    $parent = (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName.TrimEnd('\')
+    if ($dir.Parent.FullName -ne $parent -or $dir.Name -notmatch '^vdm-windows-package-[a-f0-9]{32}$' -or
+        ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      throw "Unexpected temporary build directory: $temporaryRoot"
+    }
+    Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction SilentlyContinue
   }
 }

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Routes, Route } from 'react-router-dom';
+import { Navigate, Routes, Route, useLocation } from 'react-router-dom';
+import { RouteErrorBoundary } from '@/components/RouteErrorBoundary';
 import { Layout } from '@/components/layout/Layout';
 import { ToastProvider } from '@/context/ToastContext';
 import { ThemeProvider } from '@/context/ThemeContext';
@@ -21,20 +22,23 @@ function RouteFallback() {
 }
 
 export default function App() {
+  const location = useLocation();
   return (
     <ThemeProvider>
       <ToastProvider>
         <Layout>
-          <Suspense fallback={<RouteFallback />}>
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/downloads" element={<Downloads />} />
-              <Route path="/history" element={<History />} />
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Suspense>
+          <RouteErrorBoundary key={location.pathname}>
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/downloads" element={<Downloads />} />
+                <Route path="/history" element={<History />} />
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </RouteErrorBoundary>
         </Layout>
       </ToastProvider>
     </ThemeProvider>

@@ -6,6 +6,7 @@ import { downloadQueue } from '../queue/queue';
 import { AppError } from '../lib/errors';
 import { requireSourceFormatId } from '../lib/formatLock';
 import { config } from '../config';
+import { positiveInteger } from '../lib/pagination';
 import {
   assertKnownKeys,
   isPlainRecord,
@@ -22,12 +23,15 @@ router.post(
   '/',
   asyncHandler(async (req, res) => {
     if (!isPlainRecord(req.body)) throw new AppError('BAD_REQUEST', 400);
-    assertKnownKeys(req.body, ['url', 'resolution', 'format', 'saveDir', 'sourceFormatId', 'meta']);
+    assertKnownKeys(req.body, ['url', 'resolution', 'format', 'saveDir', 'sourceFormatId', 'wechatCompatible', 'meta']);
     const body = req.body;
     if (typeof body.url !== 'string') {
       throw new AppError('INVALID_URL', 400);
     }
     if (body.meta !== undefined && !isPlainRecord(body.meta)) throw new AppError('BAD_REQUEST', 400);
+    if (body.wechatCompatible !== undefined && typeof body.wechatCompatible !== 'boolean') {
+      throw new AppError('BAD_REQUEST', 400);
+    }
 
     const resolution = body.resolution === undefined ? undefined : requireResolution(body.resolution);
     const format = body.format === undefined ? undefined : requireDownloadFormat(body.format);
@@ -44,6 +48,7 @@ router.post(
     const task = taskService.createTask(
       {
         url: body.url,
+        wechatCompatible: body.wechatCompatible,
         resolution,
         format,
         saveDir,
@@ -58,8 +63,11 @@ router.post(
 /** 活动任务列表。 */
 router.get(
   '/',
-  asyncHandler(async (_req, res) => {
-    res.json({ items: taskService.listActive() });
+  asyncHandler(async (req, res) => {
+    res.json(taskService.listActive({
+      page: positiveInteger(req.query.page, 1, 1_000_000),
+      pageSize: positiveInteger(req.query.pageSize, 50, 100),
+    }));
   }),
 );
 

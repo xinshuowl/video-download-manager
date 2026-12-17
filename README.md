@@ -150,6 +150,10 @@ sudo apt-get install -y ffmpeg
 
 ## 快速使用
 
+Windows 用户可直接双击项目根目录的 **`启动.bat`**。它会调用现有 `start.ps1`，自动检查环境、安装依赖、构建并启动应用。启动后按照窗口打印的网址访问；按 `Ctrl+C` 停止服务。双击启动失败时窗口会保留错误信息，不会立即关闭。启动脚本请与项目文件放在一起，不要单独移动。
+
+已构建过的项目可在终端运行 `.\启动.bat -SkipBuild` 快速启动，或运行 `.\启动.bat -SkipBuild -CheckOnly` 仅检查环境。无参数启动始终重新构建，确保使用当前源码；首次运行需要已安装受支持的 Node.js/Corepack，并能够获取依赖。
+
 Windows 用户可直接运行启动脚本。完整构建会检查 Node/Corepack、首次生成 `.env`、在缺少依赖时安装依赖，并在构建后直接启动 Node 服务；`-SkipBuild` 只检查现有构建产物和运行依赖，不调用 pnpm，适合离线快速重启：
 
 ```powershell
@@ -186,15 +190,53 @@ corepack pnpm start
 4. 在「下载历史」中下载文件、删除文件或只删除记录；「Dashboard」显示统计数据。
 5. 在「设置」中修改默认画质、并发数、限速、超时和主题。
 
+**微信兼容模式**（默认关闭）：解析视频后可在首页单独开启，也可在「设置 → 下载设置」中开启并保存为默认值。每个任务以入队时的选择为准，不影响已有下载和仅音频任务。关闭后可继续选择原来的文件格式。
+
+开启后，同档画质和帧率优先选 H.264 / AAC，最终输出 MP4。真实下载会用 FFprobe 检查实际编码，已兼容的文件直接保存，仅在需要时用 FFmpeg 重新封装或转换不兼容的轨道。转码可能增加耗时和文件体积；转换失败会保留本次下载的源文件。请安装包含 `ffprobe` 和 `libx264` 的 FFmpeg 工具包。演示模式不执行转码。此选项只改善编码兼容性，不改变微信对大小、时长等的限制。
+
 默认只能保存到 `DOWNLOAD_DIR` 内。需要选择其他磁盘或目录时，先把根目录加入 `ALLOWED_DOWNLOAD_ROOTS`，再重启服务。
+
+---
+
+## 预构建发行版
+
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/xinshuowl/video-download-manager/releases/latest) 下载单文件桌面 EXE 或便携 ZIP。桌面版需要 Microsoft Edge WebView2 Runtime；便携版须完整解压，再运行其中的 `VideoDownloadManager.exe`。
+
+两个公开发行包均内置应用和 Node.js，不捆绑 yt-dlp 或 FFmpeg。真实下载前，请按上文说明安装这两个工具、加入 `PATH` 后重启客户端；微信兼容模式需要包含 `ffprobe` 和 `libx264` 的 FFmpeg 构建。两个发行包均未签名，可用各自的 `.sha256` 文件校验下载。
+
+---
+
+## Windows Rust 单文件客户端
+
+从源码也可以构建**捆绑媒体工具的 Windows x64 GUI EXE**：双击即可在应用窗口中使用，不需要浏览器、Node.js、pnpm、yt-dlp 或 FFmpeg 单独安装。后端服务、前端页面和这些运行时都会随 EXE 一起分发，并在首次启动时安全解包到 `%LOCALAPPDATA%\VideoDownloadManager\app`；因此这是单文件分发客户端，不是把媒体运行时和浏览器内核静态链接成一个无需依赖的二进制。
+
+客户端使用 Windows 上的 Microsoft Edge WebView2 Runtime 提供内嵌网页界面。WebView2 Runtime 未预装时，需要先安装 Microsoft Edge WebView2 Runtime；客户端**不捆绑浏览器内核**。下载数据库、个人 `.env` 设置和日志保留在 `%LOCALAPPDATA%\VideoDownloadManager`，视频默认保存到 Windows“下载”文件夹的 `VideoDownloadManager` 子目录。第一次启动会花较长时间释放完整下载工具；以后启动会复用本地运行环境。关闭窗口时会安全停止队列服务并保存任务状态；重复双击会切换到已打开的窗口。
+
+在已安装 Rust stable/MSVC、Visual Studio C++ x64 Build Tools 与 Windows SDK 的 Windows x64 构建机上：
+
+```powershell
+corepack pnpm install --frozen-lockfile
+corepack pnpm build
+corepack pnpm package:desktop
+```
+
+也可直接运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows-exe.ps1
+```
+
+默认产物为 `artifacts/windows/VideoDownloadManager.exe`，旁边会生成 SHA-256 校验文件。构建脚本重用 Windows 便携打包器的 Node.js/yt-dlp 固定版本、哈希校验、许可证生成和 FFmpeg 检查，并在 EXE 资源段内封装整个应用。烟雾测试会实际运行 EXE、检查本地服务鉴权和 SQLite 创建，再验证优雅退出。`-OutputPath` 可指定输出位置；覆盖已有产物时显式使用 `-Force`。构建需要联网首次获取未缓存的 Rust crates 与打包依赖；`-Offline` 只允许使用本机已有的锁定依赖缓存。
+
+`-SkipBuild` 仅在前后端已构建时使用，`-SkipSmokeTest` 可跳过最终独立 EXE 运行验证，`-SkipMediaTools` 不捆绑媒体工具，真实下载使用系统中已配置的工具。若构建机未自动检测到 FFmpeg，可通过 `-FfmpegDirectory 'C:\\ffmpeg\\bin'` 显式指定含 `ffmpeg.exe` 与 `ffprobe.exe` 的目录。客户端采用普通桌面 GUI 子系统，运行 EXE 时不弹控制台。
 
 ---
 
 ## Windows EXE 便携包
 
-Windows 10/11 x64 用户可以使用便携包，无需另行安装 Node.js、Corepack、pnpm、yt-dlp 或 FFmpeg。必须先把 ZIP **完整解压到同一目录**，再双击其中的 `VideoDownloadManager.exe`；不能直接在压缩软件的预览窗口中运行，也不能只复制 EXE。启动器会等待本地服务就绪并自动打开首页；通过系统托盘菜单可以重新打开首页、查看日志、打开下载目录或安全退出。
+Windows 10/11 x64 便携包不需要另行安装 Node.js、Corepack 或 pnpm。只有自行构建且捆绑媒体工具的版本无需单独安装 yt-dlp 和 FFmpeg。必须先把 ZIP **完整解压到同一目录**，再双击其中的 `VideoDownloadManager.exe`；不能直接在压缩软件的预览窗口中运行，也不能只复制 EXE。启动器会等待本地服务就绪并自动打开首页；通过系统托盘菜单可以重新打开首页、查看日志、打开下载目录或安全退出。
 
-便携包不是物理单文件 EXE。`VideoDownloadManager.exe` 只是本地启动器；同目录中的 Node.js、前后端文件、生产依赖、yt-dlp、FFmpeg 和 ffprobe 都是运行所必需的文件，不能在解压后删除或移动其中一部分。
+便携包不是物理单文件 EXE。`VideoDownloadManager.exe` 只是本地启动器；请保留同目录中的 Node.js、前后端文件和生产依赖；如果自行构建时还捆绑了媒体工具，也需要保留这些工具。
 
 从源码构建完整便携包：
 
@@ -207,7 +249,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows-pack
 也可以运行 `corepack pnpm package:windows`。脚本会执行以下操作：
 
 - 构建前后端，并按锁文件安装无符号链接的生产依赖。
-- 下载固定版本的官方 Node.js `24.11.1` 与 yt-dlp `2026.07.04`，并分别使用脚本内置的 SHA-256 校验下载文件。
+- 下载固定版本的官方 Node.js `24.24.0` 与 yt-dlp `2026.07.04`，并分别使用脚本内置的 SHA-256 校验下载文件。
 - 从 `-FfmpegDirectory` 显式指定的目录或本机检测到的 FFmpeg 安装中复制 `ffmpeg.exe`、`ffprobe.exe`、所需 DLL 和许可证说明。FFmpeg 不由脚本下载，也没有固定版本或预置哈希；便携包中的具体版本取决于构建机提供的二进制，因此该流程不承诺位级可复现构建。
 - 编译 Windows 启动器，在带空格和中文的解压路径中运行隔离烟雾测试。
 - 生成 `artifacts/windows/VideoDownloadManager-<版本>-win-x64.zip` 和对应 `.sha256` 文件。
@@ -219,7 +261,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows-pack
   -FfmpegDirectory 'C:\ffmpeg\bin'
 ```
 
-`-Offline` 只使用已经通过校验的下载缓存和 pnpm store；`-SkipMediaTools` 可生成仅用于界面和模拟模式测试的精简包，不适合真实下载。打包过程不会复制源码目录中的 `.env`、Cookie、数据库、日志或下载文件。
+`-Offline` 只使用已经通过校验的下载缓存和 pnpm store；`-SkipMediaTools` 不捆绑媒体工具，真实下载使用系统中已配置的工具。打包过程不会复制源码目录中的 `.env`、Cookie、数据库、日志或下载文件。
 
 便携版运行数据与程序文件分离：配置、数据库和日志位于 `%LOCALAPPDATA%\VideoDownloadManager`，视频默认保存到 Windows“下载”已知文件夹下的 `VideoDownloadManager` 子目录（支持系统将“下载”重定向到其他磁盘）。Instagram/抖音交互式登录和抖音网页提取仍要求电脑安装 Chrome 或 Edge。
 
@@ -508,8 +550,8 @@ docker compose --env-file .env.docker up -d
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/parse/platforms` | 支持平台列表 |
 | POST | `/api/parse` | 解析视频 URL 或包含链接的分享文案（`{ url }`）→ 元数据 |
-| POST | `/api/tasks` | 创建下载任务（`{ url, resolution?, format?, saveDir? }`）；服务端会重新解析 URL |
-| GET | `/api/tasks` | 活动任务列表 |
+| POST | `/api/tasks` | 创建下载任务（`{ url, resolution?, format?, saveDir?, wechatCompatible? }`）；服务端会重新解析 URL |
+| GET | `/api/tasks` | 活动及失败任务分页列表（`page/pageSize`，默认第 1 页、每页 50 条，最多 100 条） |
 | GET | `/api/tasks/:id` | 任务详情 |
 | POST | `/api/tasks/:id/pause` | 暂停 |
 | POST | `/api/tasks/:id/resume` | 继续 |
@@ -522,7 +564,7 @@ docker compose --env-file .env.docker up -d
 | DELETE | `/api/history` | 清空历史记录 |
 | GET | `/api/stats` | Dashboard 统计 |
 | GET | `/api/settings` | 读取设置 |
-| PUT | `/api/settings` | 更新设置 |
+| PUT | `/api/settings` | 更新设置；可用布尔值 `wechatCompatible` 设置新任务的微信兼容默认值 |
 | GET | `/api/settings/system` | 系统状态（版本/数据库/磁盘） |
 | GET | `/api/settings/bilibili-auth` | Bilibili 登录配置状态（不返回 Cookie/路径） |
 | POST | `/api/settings/bilibili-auth/qr/start` | 生成官方 Bilibili 登录二维码短期会话 |
@@ -553,6 +595,10 @@ docker compose --env-file .env.docker up -d
 
 ### 任务状态
 
+`GET /api/tasks` 返回 `{ items, total, page, pageSize, counts }`，其中 `counts.downloading` 与 `counts.queued` 是所有页的下载中和排队任务数。超出末页时返回当前末页；参数格式错误返回 400。下载页有运行中任务时按约 1.5 秒间隔刷新，空闲时降至 10 秒，页面隐藏时停刷，恢复可见时立即刷新。
+
+下载进度优先读取 yt-dlp 的结构化输出，音视频流按来源聚合，并通过任务的 `phase` 区分 `downloading` 与 `processing`（合并/转码）。缺少进度或处理阶段保留五秒级异步文件检查作为兜底。取消任务会清理中间产物（包括暂停后取消）；删除任务记录仍不会删除已完成的文件。
+
 `waiting`（等待中）、`parsing`（解析中）、`downloading`（下载中）、`paused`（已暂停）、`completed`（已完成）、`failed`（失败）、`cancelled`（已取消）。
 
 ### 失败原因（中文）
@@ -566,6 +612,9 @@ docker compose --env-file .env.docker up -d
 ```bash
 # 类型检查、构建、API/认证与崩溃恢复测试
 corepack pnpm test
+
+# 按领域运行设置一致性、任务清理、分页/索引、进度和轮询回归
+corepack pnpm test:unit
 
 # 构建并在隔离的临时数据库/下载目录中运行 API 测试
 corepack pnpm test:api
@@ -587,6 +636,10 @@ corepack pnpm audit --prod
 ```
 
 测试运行器会强制使用 `simulator`、随机端口和系统临时目录，完成后自动清理。三个底层测试脚本会拒绝直接对普通服务实例运行，避免污染个人数据库。浏览器测试会启用隔离的 Basic 认证，并可通过 `BROWSER_PATH` 指定浏览器可执行文件。
+
+新增回归位于 `scripts/tests/`，使用 Node 内置测试运行器；下载进度链路使用离线子进程替身，不访问平台。任务控制 API 和页面容错检查分别位于 `scripts/api/`、`scripts/browser/`。浏览器回归还覆盖分页、后台停刷与路由资源失败后的恢复。
+
+前后端领域类型与画质纯函数统一维护在 `server/src/shared/`；该目录不依赖 Node 或浏览器专用 API，后端随现有构建发布，前端直接编译同一源码，无需新增运行时依赖。任务数据库行转换集中于 `taskRepository.ts`。设置页的平台组件和独立登录 Hook 位于 `web/src/features/settings/`，保留各平台独有的认证和清理行为。
 
 GitHub Actions 会在 Windows/Linux、Node 22/24 上执行类型检查、构建和完整测试，并单独运行浏览器回归、容器健康检查与 Chromium 沙箱烟雾测试。安全工作流包含依赖审计、Pull Request 依赖变更审查、Gitleaks 与 CodeQL；发布 `vX.Y.Z` 标签后自动生成 GitHub Release 和 GHCR 多架构镜像。贡献、安全报告与版本记录分别见 [CONTRIBUTING.md](CONTRIBUTING.md)、[SECURITY.md](SECURITY.md) 和 [CHANGELOG.md](CHANGELOG.md)，项目使用 [MIT License](LICENSE)。
 

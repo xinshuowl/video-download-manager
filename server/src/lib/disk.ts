@@ -69,6 +69,26 @@ export function taskArtifactsSnapshot(dir: string, baseName: string): TaskArtifa
   }
 }
 
+export async function taskArtifactsSnapshotAsync(dir: string, baseName: string): Promise<TaskArtifactsSnapshot> {
+  try {
+    const entries = (await fs.promises.readdir(dir)).filter((entry) => belongsToTask(entry, baseName)).sort();
+    const files = await Promise.all(entries.map(async (entry) => {
+      try {
+        const stat = await fs.promises.stat(path.join(dir, entry));
+        return stat.isFile() ? { bytes: stat.size, signature: `${entry}:${stat.size}:${Math.trunc(stat.mtimeMs)}` } : null;
+      } catch {
+        return null;
+      }
+    }));
+    return {
+      bytes: files.reduce((total, file) => total + (file?.bytes ?? 0), 0),
+      signature: files.flatMap((file) => file ? [file.signature] : []).join('|'),
+    };
+  } catch {
+    return { bytes: 0, signature: '' };
+  }
+}
+
 /** 取消任务时删除该任务专属前缀下的所有中间产物。 */
 export function removeTaskArtifacts(dir: string, baseName: string): void {
   try {

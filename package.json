@@ -1,6 +1,6 @@
 {
   "name": "video-download-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "在线视频下载管理器 — 统一管理你的在线视频下载任务",
   "license": "MIT",
@@ -18,7 +18,8 @@
     "start": "corepack pnpm --filter @vdm/server start",
     "typecheck": "corepack pnpm --filter @vdm/server typecheck && corepack pnpm --filter @vdm/web typecheck",
     "test": "corepack pnpm typecheck && corepack pnpm build && corepack pnpm test:suite",
-    "test:suite": "node scripts/db-migration-test.mjs && node scripts/doctor-test.mjs && node scripts/startup-test.mjs && node scripts/instagram-login-test.mjs && node scripts/douyin-login-test.mjs && node scripts/douyin-short-url-test.mjs && node scripts/quality-test.mjs && node scripts/douyin-web-extractor-test.mjs && node scripts/test-runner.mjs api && node scripts/test-runner.mjs recovery",
+    "test:unit": "corepack pnpm --filter @vdm/server build && node scripts/run-unit-tests.mjs",
+    "test:suite": "node scripts/run-unit-tests.mjs && node scripts/db-migration-test.mjs && node scripts/doctor-test.mjs && node scripts/startup-test.mjs && node scripts/instagram-login-test.mjs && node scripts/douyin-login-test.mjs && node scripts/douyin-short-url-test.mjs && node scripts/quality-test.mjs && node scripts/douyin-web-extractor-test.mjs && node scripts/test-runner.mjs api && node scripts/test-runner.mjs recovery",
     "test:quality": "corepack pnpm --filter @vdm/server build && node scripts/quality-test.mjs",
     "test:api": "corepack pnpm build && node scripts/test-runner.mjs api",
     "test:instagram-login": "corepack pnpm --filter @vdm/server build && node scripts/instagram-login-test.mjs",
@@ -29,12 +30,13 @@
     "test:startup": "corepack pnpm --filter @vdm/server build && node scripts/startup-test.mjs",
     "doctor": "corepack pnpm --filter @vdm/server build && node scripts/doctor.mjs",
     "package:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-windows-package.ps1",
+    "package:desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-windows-exe.ps1",
     "clean": "rimraf server/dist web/dist"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0",
+    "concurrently": "^9.2.5",
     "playwright-core": "1.61.1",
-    "rimraf": "^6.0.1"
+    "rimraf": "^6.1.5"
   },
   "engines": {
     "node": "^22.13.0 || >=24 <25"

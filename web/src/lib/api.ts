@@ -2,6 +2,7 @@ import type {
   BilibiliQrAuthResult,
   BilibiliQrAuthSession,
   BilibiliAuthStatus,
+  CreateTaskInput,
   DashboardStats,
   DouyinAuthStatus,
   DouyinQrLoginResult,
@@ -13,6 +14,8 @@ import type {
   Settings,
   SystemStatus,
   Task,
+  TaskListParams,
+  TaskListResult,
   VideoMeta,
 } from './types';
 
@@ -27,8 +30,25 @@ export class ApiError extends Error {
   }
 }
 
+function desktopApiToken(): string | null {
+  return typeof window !== 'undefined'
+    ? (window as Window & { __VDM_API_TOKEN__?: string }).__VDM_API_TOKEN__ ?? null
+    : null;
+}
+
+function downloadedFilename(contentDisposition: string | null): string {
+  const encoded = contentDisposition?.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]?.trim();
+  const quoted = contentDisposition?.match(/filename\s*=\s*"([^"]+)"/i)?.[1];
+  const plain = contentDisposition?.match(/filename\s*=\s*([^;]+)/i)?.[1]?.trim();
+  let filename = encoded ? decodeURIComponent(encoded) : quoted ?? plain ?? 'video';
+  filename = filename.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/g, '');
+  return filename && filename !== '.' ? filename : 'video';
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
+  const token = desktopApiToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
   const method = (options.method ?? 'GET').toUpperCase();
   if (method !== 'GET' && method !== 'HEAD' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -60,15 +80,12 @@ export const api = {
   platforms: () => request<{ platforms: { id: string; name: string }[]; mode: string }>('/api/parse/platforms'),
   parse: (url: string, signal?: AbortSignal) =>
     request<VideoMeta>('/api/parse', { method: 'POST', body: JSON.stringify({ url }), signal }),
-  createTask: (payload: {
-    url: string;
-    resolution?: string;
-    format?: string;
-    saveDir?: string;
-    sourceFormatId?: string;
-  }) =>
+  createTask: (payload: CreateTaskInput) =>
     request<Task>('/api/tasks', { method: 'POST', body: JSON.stringify(payload) }),
-  listTasks: (signal?: AbortSignal) => request<{ items: Task[] }>('/api/tasks', { signal }),
+  listTasks: (signal?: AbortSignal, params: TaskListParams = {}) => {
+    const query = new URLSearchParams({ page: String(params.page ?? 1), pageSize: String(params.pageSize ?? 50) });
+    return request<TaskListResult>('/api/tasks?' + query.toString(), { signal });
+  },
   getTask: (id: string) => request<Task>(`/api/tasks/${id}`),
   pauseTask: (id: string) => request<Task>(`/api/tasks/${id}/pause`, { method: 'POST' }),
   resumeTask: (id: string) => request<Task>(`/api/tasks/${id}/resume`, { method: 'POST' }),
@@ -195,4 +212,23 @@ export const api = {
   openFolder: (taskId: string) =>
     request<{ ok: boolean }>('/api/files/open', { method: 'POST', body: JSON.stringify({ taskId }) }),
   downloadFileUrl: (taskId: string) => `/api/files/${encodeURIComponent(taskId)}/download`,
+  downloadFile: async (taskId: string): Promise<void> => {
+    const headers = new Headers();
+    const token = desktopApiToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const response = await fetch(`/api/files/${encodeURIComponent(taskId)}/download`, { headers });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      const error = (data as { error?: { message?: string } }).error;
+      throw new Error(error?.message ?? '下载文件失败');
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = downloadedFilename(response.headers.get('Content-Disposition'));
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
 };
