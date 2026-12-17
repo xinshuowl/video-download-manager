@@ -67,6 +67,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   failure-rate limiting; non-root containers; Chromium seccomp confinement; and
   redaction rules for Cookie and proxy configuration.
 
-[Unreleased]: https://github.com/xinshuowl/video-download-manager/compare/v1.1.0...main
-[1.1.0]: https://github.com/xinshuowl/video-download-manager/releases/tag/v1.1.0
+[Unreleased]: https://github.com/xinshuowl/video-download-manager/compare/windows-v1.1.0...main
+[1.1.0]: https://github.com/xinshuowl/video-download-manager/releases/tag/windows-v1.1.0
 [1.0.0]: https://github.com/xinshuowl/video-download-manager/releases/tag/windows-v1.0.0
