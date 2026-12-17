@@ -21,10 +21,13 @@ function runLauncher(script) {
     });
     assert.ifError(result.error);
     const outputFile = path.join(root, 'arguments.json');
+    const args = fs.existsSync(outputFile) ? JSON.parse(fs.readFileSync(outputFile, 'utf8')) : null;
+    // Windows runners may give Node an 8.3 TEMP path that PowerShell expands.
+    // Resolve both names while the fixture still exists, before finally removes it.
     return {
       ...result,
-      root,
-      arguments: fs.existsSync(outputFile) ? JSON.parse(fs.readFileSync(outputFile, 'utf8')) : null,
+      root: fs.realpathSync.native(root),
+      arguments: args && { ...args, Directory: fs.realpathSync.native(args.Directory) },
     };
   } finally {
     assert.equal(path.dirname(root), path.resolve(os.tmpdir()));
