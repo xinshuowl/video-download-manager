@@ -70,6 +70,8 @@ const dbModule = require('../server/dist/lib/db.js');
 try {
   dbModule.initDb();
   const migratedDb = dbModule.getDb();
+  dbModule.initDb();
+  assert.equal(dbModule.getDb(), migratedDb);
   const columns = migratedDb.prepare('PRAGMA table_info(tasks)').all();
   assert.ok(columns.some((column) => column.name === 'selected_format_id'));
   assert.ok(columns.some((column) => column.name === 'phase'));
@@ -82,8 +84,14 @@ try {
   assert.equal(row?.url, 'https://www.douyin.com/video/7655693510775720923');
   assert.equal(row?.selected_format_id, null);
   assert.equal(row?.wechat_compatible, 0);
-  migratedDb.close();
+  dbModule.closeDb();
+  dbModule.closeDb();
+  assert.throws(() => migratedDb.exec('SELECT 1'));
   console.log('PASS  Legacy task database gains selected_format_id without losing existing rows');
 } finally {
-  fs.rmSync(testRoot, { recursive: true, force: true });
+  dbModule.closeDb();
+  const dir = fs.realpathSync.native(testRoot);
+  assert.equal(path.dirname(dir), fs.realpathSync.native(os.tmpdir()));
+  assert.ok(path.basename(dir).startsWith('vdm-db-migration-'));
+  fs.rmSync(dir, { recursive: true, force: true });
 }

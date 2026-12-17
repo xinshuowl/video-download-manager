@@ -66,8 +66,7 @@ export interface DbRow {
 }
 
 export function initDb(): void {
-  if (db?.isOpen) return;
-  db = null;
+  if (db) return;
   ensureDir(path.dirname(config.databasePath));
   const nextDb = new DatabaseSync(config.databasePath);
   try {
@@ -101,7 +100,7 @@ export function closeDb(): void {
   const activeDb = db;
   if (!activeDb) return;
   db = null;
-  if (activeDb.isOpen) activeDb.close();
+  activeDb.close();
 }
 
 /** node:sqlite 可接受的参数类型。 */

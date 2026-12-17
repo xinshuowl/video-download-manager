@@ -12,6 +12,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ### Fixed
 
 - Preserve cached settings when persistence or reset fails.
+- Release SQLite database handles on shutdown with Node.js 22.13.
 - Clean paused-task partial files when cancellation finishes, while retaining
   completed files when only their task records are deleted.
 
